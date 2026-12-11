@@ -47,7 +47,11 @@ SPIN_MS = 480  # petals arrive already turning and slow to a stop, OutQuint
 SPIN_DEG = 80
 CLOSE_MS = 90
 SWAP_MS = 120
-RING_MS = 160
+RING_MS = 220  # each outer-ring petal grows out, OutBack(RING_OVERSHOOT)
+RING_CLOSE_MS = 140  # and folds back, InCubic, outermost first
+RING_STAGGER_MS = 22  # between petals, from the parent petal outwards
+RING_SCALE_FROM = 0.9
+RING_OVERSHOOT = 1.3
 HOVER_MS = 90  # §8.3
 TOAST_MS = 160
 

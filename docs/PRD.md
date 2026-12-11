@@ -296,7 +296,7 @@ The desktop behind a wheel is effectively static while the wheel is open, so we 
 | Wheel open | scale 0.85 → 1.0 and opacity 0 → 1, **140 ms** `OutBack(1.2)`; petals fade in staggered by 12 ms and arrive already turning: −80° → 0°, 480 ms `OutQuint` (glass and hub stay still) |
 | Wheel close | opacity → 0, 90 ms `InCubic` |
 | Wheel swap (FR-1.6) | 120 ms cross-fade |
-| More… ring | radial expand 160 ms `OutCubic` |
+| Outer ring (More…, Compress ▸, Resize ▸ …) | each petal fades in and grows out from the main ring (scale 0.9 → 1.0, 220 ms `OutBack(1.3)`), staggered 22 ms outwards from its parent petal. It folds back (140 ms `InCubic`, outermost first) as soon as the cursor is on another main petal or the hub |
 | Toast | slide-up 12 px + fade, 160 ms; auto-hide after 6 s; pauses while hovered |
 | Reduced motion | all durations become 0 (instant) |
 

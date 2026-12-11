@@ -15,3 +15,4 @@ Source: PRD §11.2. In every PR, tick the items your change affects and paste th
 - [ ] 11. Undo works from the toast and from tray → History.
 - [ ] 12. Turn autostart on and reboot: DragShift is running. `--background` leaves no console window.
 - [ ] 13. Leave it idle for 2 min. Private bytes are ≤ 60 MB (`Get-Process pythonw | Select-Object Id,PM,WS`), and no worker processes are running.
+- [ ] 14. Wheel motion: the petals arrive already turning and settle. Hover **Compress**: its ring fans out from the petal. Move to another petal or the hub: the ring folds away. With reduced motion on, all of this is instant.
