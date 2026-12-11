@@ -22,7 +22,7 @@ from dragshift.config import Config, ConfigStore, General
 from dragshift.engine import registry
 from dragshift.engine.jobs import JobManager
 from dragshift.engine.registry import Op
-from dragshift.platform import autostart
+from dragshift.platform import app_exe, autostart
 from dragshift.platform.single_instance import SingleInstance
 
 TEST_KEY = r"Software\DragShiftTest\Run"
@@ -67,13 +67,14 @@ def test_a_second_launch_exits_before_starting_anything(monkeypatch: pytest.Monk
 
 
 # --- --background (FR-6.2) -------------------------------------------------------------------
-def test_background_relaunches_with_pythonw_detached(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_background_relaunches_as_dragshift_exe_detached(monkeypatch: pytest.MonkeyPatch) -> None:
     launched: list[tuple] = []
+    monkeypatch.setattr(app_exe, "windowless", lambda: Path(r"C:\venv\DragShift\DragShift.exe"))
     monkeypatch.setattr(entry.subprocess, "Popen", lambda cmd, **kw: launched.append((cmd, kw)))
     monkeypatch.setattr(app_module, "run", lambda: pytest.fail("must not run here"))
     assert entry.main(["--background"]) == 0
     ((cmd, kw),) = launched
-    assert cmd[0].lower().endswith("pythonw.exe") and cmd[1:] == ["-m", "dragshift"]
+    assert cmd == [r"C:\venv\DragShift\DragShift.exe", "-m", "dragshift"]
     assert kw["creationflags"] & entry.DETACHED_PROCESS
 
 
@@ -128,22 +129,21 @@ def run_key() -> Iterator[str]:
             pass
 
 
-def test_autostart_writes_and_removes_the_run_value(run_key: str) -> None:
+def test_autostart_writes_and_removes_the_run_value(
+    run_key: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exe = Path(r"C:\Users\A B\venv\DragShift\DragShift.exe")
+    monkeypatch.setattr(app_exe, "windowless", lambda: exe)
     assert not autostart.is_enabled(run_key)
     autostart.sync(True, run_key)
     assert autostart.is_enabled(run_key)
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, run_key) as k:
         value, kind = winreg.QueryValueEx(k, "DragShift")
     assert kind == winreg.REG_SZ
-    assert value == f'"{autostart.pythonw()}" -m dragshift'  # quoted: the path has spaces
+    assert value == f'"{exe}" -m dragshift'  # quoted: the path has spaces
     autostart.sync(False, run_key)
     assert not autostart.is_enabled(run_key)
     autostart.disable(run_key)  # already off: fine
-
-
-def test_pythonw_sits_next_to_the_venv_python() -> None:
-    assert autostart.pythonw().name.lower() == "pythonw.exe"
-    assert autostart.pythonw().exists()
 
 
 def test_the_app_keeps_autostart_in_step_with_the_config(tmp_path: Path, qapp: object) -> None:

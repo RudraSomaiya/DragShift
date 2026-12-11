@@ -177,12 +177,12 @@
 | ID | Requirement | Priority |
 |---|---|---|
 | FR-6.1 | `uv run dragshift` starts the app in the foreground with console logs. | MUST |
-| FR-6.2 | `uv run dragshift --background` relaunches itself detached with `pythonw.exe` (no console) and exits. | MUST |
+| FR-6.2 | `uv run dragshift --background` relaunches itself detached as `DragShift.exe` (no console) and exits. | MUST |
 | FR-6.3 | Only a single instance may run (named mutex `Local\DragShift.SingleInstance`). A second launch tells the first to open Settings, then exits. | MUST |
 | FR-6.4 | CLI sub-commands (for tests and scripting): `dragshift convert <paths…> --to <fmt>`, `dragshift tool <op-id> <paths…> [--preset 50]`, `dragshift ops <path>` (lists the valid Ops). They run headless and print the output paths. | MUST |
 | FR-6.5 | Logs go to `%LOCALAPPDATA%\DragShift\logs\dragshift.log` (rotating, 1 MB × 3). | MUST |
 | FR-7.1 | Tray icon menu: **Settings…**, **History ▸**, **Pause gestures** (toggle), **Open log folder**, **Quit**. | MUST |
-| FR-7.2 | The **Autostart** toggle writes or removes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\DragShift` = `"<venv>\Scripts\pythonw.exe" -m dragshift`. | MUST |
+| FR-7.2 | The **Autostart** toggle writes or removes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\DragShift` = `"<venv>\DragShift\DragShift.exe" -m dragshift`. | MUST |
 | FR-8.1 | **Settings window** tabs: **Keys** (modifier per wheel, tap vs double-tap); **Wheels** (pin and reorder petals per input kind; reset usage stats); **Launcher** (8 app slots, 8 site slots; add by dropping a file or shortcut, by browsing, or by picking from the Start apps list; add a site by label + URL); **Appearance** (System/Light/Dark; accent: Windows accent or a custom colour; reduced motion); **Output** (next to source / fixed folder; JPEG/WebP quality default 85; PDF raster DPI default 300); **General** (autostart, trim memory when idle, Quick Launch on/off, app blocklist). | MUST |
 | FR-8.2 | Settings save immediately to `config.json` (§10.1) and apply live, without a restart. | MUST |
 
@@ -610,7 +610,7 @@ It keeps at most 20 jobs (FIFO), newest first, and writes atomically. Cancelled 
 10. Light ↔ dark switch in Windows → the wheel and dialogs follow.
 11. Undo from the toast and from History.
 12. Autostart on → reboot → running. `--background` leaves no console.
-13. Idle 2 min → private bytes ≤ 60 MB (`Get-Process pythonw | Select-Object Id,PM,WS`), and no worker processes.
+13. Idle 2 min → private bytes ≤ 60 MB (`Get-Process DragShift | Select-Object Id,PM,WS`), and no worker processes.
 
 ---
 

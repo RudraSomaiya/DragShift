@@ -13,8 +13,8 @@ Source: PRD §11.2. In every PR, tick the items your change affects and paste th
 - [ ] 9. On a second monitor at 150 % scaling, the wheel is centred on the cursor and stays inside the screen.
 - [ ] 10. Switch Windows between light and dark. The wheel and dialogs follow.
 - [ ] 11. Undo works from the toast and from tray → History.
-- [ ] 12. Turn autostart on and reboot: DragShift is running. `--background` leaves no console window.
-- [ ] 13. Leave it idle for 2 min. Private bytes are ≤ 60 MB (`Get-Process pythonw | Select-Object Id,PM,WS`), and no worker processes are running.
+- [ ] 12. Turn autostart on and reboot: DragShift is running. `--background` leaves no console window, and Task Manager lists the app as DragShift.
+- [ ] 13. Leave it idle for 2 min. Private bytes are ≤ 60 MB (`Get-Process DragShift | Select-Object Id,PM,WS`), and no worker processes are running.
 - [ ] 14. Wheel motion: the petals arrive already turning and settle. Hover **Compress**: its ring fans out from the petal. Move to another petal or the hub: the ring folds away. With reduced motion on, all of this is instant.
 - [ ] 15. Drag a DOCX, press **Shift**, drop on **PDF**. The PDF looks like the document does in Word, the DOCX is still in place, and Task Manager shows no `WINWORD.EXE` left behind. Cancel a long one from its toast: no PDF and no Word left running.
 - [ ] 16. Drag a Markdown file with a heading, a table, a link and a local image, press **Shift**, drop on **PDF**. The PDF shows them formatted (not as Markdown source), the link opens in the browser, and the .md is still in place.
