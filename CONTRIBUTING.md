@@ -9,7 +9,7 @@ Thanks for helping. This page has the commands, the rules every change must foll
 ```powershell
 uv sync                          # install dependencies, including the dev tools
 uv run dragshift                 # run with console logs; Ctrl+C quits
-uv run dragshift --background    # run detached via pythonw
+uv run dragshift --background    # run detached as DragShift.exe
 uv run dragshift ops <file>      # list the operations valid for a file
 uv run pytest -q                 # tests
 uv run ruff check . ; uv run ruff format .

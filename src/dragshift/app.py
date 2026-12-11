@@ -32,7 +32,7 @@ from dragshift.gesture import GestureController
 from dragshift.history import History
 from dragshift.launcher import apps, sites
 from dragshift.launcher.sites import FaviconCache
-from dragshift.platform import autostart, files, memory
+from dragshift.platform import app_exe, autostart, files, memory
 from dragshift.platform.hooks import HookInstallError, HookThread
 from dragshift.platform.single_instance import SingleInstance
 from dragshift.ui import theme
@@ -322,7 +322,7 @@ def log_dir() -> Path:
 
 def setup_logging(folder: Path | None = None) -> Path:
     """Console logs when there is a console (FR-6.1), and always the rotating file (FR-6.5).
-    Under pythonw there is no stderr, and a console handler would fail on every message."""
+    Under DragShift.exe (or pythonw) there is no stderr, and a console handler would fail on every message."""
     folder = folder or log_dir()
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "dragshift.log"
@@ -337,6 +337,7 @@ def setup_logging(folder: Path | None = None) -> Path:
 
 def run() -> int:
     setup_logging()
+    app_exe.fix_spawn()  # before the first worker starts
     instance = SingleInstance()
     if not instance.first:  # FR-6.3: hand over to the running one and leave, before any Qt app
         instance.notify_first()

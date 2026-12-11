@@ -1,26 +1,20 @@
 """Start DragShift at sign-in (FR-7.2): the ``HKCU\\...\\Run\\DragShift`` registry value.
 
-The value is ``"<venv>\\Scripts\\pythonw.exe" -m dragshift``: pythonw has no console, and the
-venv's own interpreter finds the installed package from any working folder. ``config.general.
+The value is ``"<venv>\\DragShift\\DragShift.exe" -m dragshift``: a windowless interpreter named
+DragShift (``app_exe``) that finds the venv's packages from any working folder. ``config.general.
 autostart`` is the source of truth; ``sync`` makes the registry match it.
 """
 
-import sys
 import winreg
-from pathlib import Path
+
+from dragshift.platform import app_exe
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 VALUE_NAME = "DragShift"
 
 
-def pythonw() -> Path:
-    """The windowless interpreter next to the one running now (``python.exe`` -> ``pythonw.exe``)."""
-    exe = Path(sys.executable)
-    return exe if exe.name.lower() == "pythonw.exe" else exe.with_name("pythonw.exe")
-
-
 def command() -> str:
-    return f'"{pythonw()}" -m dragshift'
+    return f'"{app_exe.windowless()}" -m dragshift'
 
 
 def is_enabled(key: str = RUN_KEY) -> bool:
@@ -47,7 +41,7 @@ def disable(key: str = RUN_KEY) -> None:
 
 def sync(wanted: bool, key: str = RUN_KEY) -> None:
     """Make the registry match the config. Re-writes the value when on, so it follows the venv
-    if the project folder moved."""
+    or DragShift.exe if the project folder moved."""
     if wanted:
         enable(key)
     else:

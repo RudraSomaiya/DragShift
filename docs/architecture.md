@@ -185,8 +185,9 @@ When the worker returns, JobManager renames each `.part` to its final name, neve
 ## App shell
 
 - **Single instance (FR-6.3).** A named mutex, `Local\DragShift.SingleInstance`. A second launch signals an auto-reset event that the first instance waits on, then exits.
-- **Background (FR-6.2).** `--background` relaunches `pythonw.exe -m dragshift` with `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` and returns at once.
-- **Logs (FR-6.5).** `%LOCALAPPDATA%\DragShift\logs\dragshift.log`, rotating at 1 MB × 3. There is no console handler under `pythonw`, which has no stderr.
+- **DragShift.exe.** Autostart, `--background` and the workers run `<venv>\DragShift\DragShift.exe`: the base interpreter's `pythonw.exe` (GUI subsystem, so never a console) copied with its DLLs, with DragShift's name and icon written into its resources (`platform/app_exe.py`). Python finds the venv from `pyvenv.cfg` one folder up. Not the venv's `Scripts\pythonw.exe`: uv can make that a copy of the console launcher, and Task Manager would call it Python. It is rebuilt when the base interpreter or DragShift's version changes; if it can't be built, the venv's `pythonw.exe` is the fallback.
+- **Background (FR-6.2).** `--background` relaunches `DragShift.exe -m dragshift` with `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` and returns at once.
+- **Logs (FR-6.5).** `%LOCALAPPDATA%\DragShift\logs\dragshift.log`, rotating at 1 MB × 3. There is no console handler under `DragShift.exe`, which has no stderr.
 - **Autostart (FR-7.2).** `config.general.autostart` is the source of truth. On start and on every config change, `platform/autostart.py` makes the `HKCU\…\Run\DragShift` value match it.
 - **Config (§10.1).** `%APPDATA%\DragShift\config.json`, loaded into frozen dataclasses. Unknown keys are kept, a broken file is backed up to `config.bad.json`, and `ConfigStore.changed` tells the wheels to re-theme and reload the launcher.
 
