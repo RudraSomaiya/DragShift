@@ -51,8 +51,8 @@ These are the petals each wheel offers. A target in the same format as the file 
 |---|---|
 | **Image**: jpg png webp heic avif tiff bmp gif ico, svg (input only) | JPG PNG WEBP HEIC AVIF PDF TIFF BMP ICO |
 | **Several images** | Merge to PDF |
-| **PDF** | DOCX PNG JPG TXT MD PPTX (one image per page, in a folder) |
-| **Document**: docx md txt html epub odt rtf | DOCX MD TXT HTML EPUB ODT RTF |
+| **PDF** | DOCX PNG JPG TXT MD PPTX (one image per page, in a folder). TXT and MD read scanned pages, and pages whose letters are drawn as shapes, with OCR when [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) is installed |
+| **Document**: docx md txt html epub odt rtf | DOCX PDF MD TXT HTML EPUB ODT RTF (PDF from Markdown, built in) |
 | **Spreadsheet**: xlsx xls ods csv tsv | XLSX CSV TSV ODS |
 | **Audio**: mp3 m4a wav flac ogg opus aiff wma aac | MP3 M4A WAV FLAC OGG OPUS AIFF |
 | **Video**: mp4 mov mkv webm avi wmv m4v | MP4 MOV MKV WEBM AVI GIF MP3 |
