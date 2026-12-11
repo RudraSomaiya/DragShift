@@ -47,6 +47,6 @@ def ring_op(
 
 
 def params_for(op_id: str) -> dict:
-    """The params of a ring Op: a Compress preset (``tools.video.compress.discord``) or a choice
+    """The params of a ring Op: a Compress preset (``tools.video.compress.50``) or a choice
     (``tools.image.resize.1080p``); empty for any other Op."""
     return presets.params_for(op_id) | _PARAMS.get(op_id, {})

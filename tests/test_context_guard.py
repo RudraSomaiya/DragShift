@@ -54,7 +54,7 @@ def test_an_empty_desktop_or_explorer_window_passes() -> None:
         (Desktop(focused="RICHEDIT50W"), Config(), "G-c"),
         (Desktop(focused="Windows.UI.Input.InputSite.WindowClass"), Config(), "G-c"),  # search
         (Desktop(focused=None), Config(), "G-c"),
-        (Desktop(state=2), Config(), "G-b"),  # QUNS_BUSY
+        (Desktop(root=(1, "CabinetWClass"), state=2), Config(), "G-b"),  # QUNS_BUSY
         (Desktop(state=3), Config(), "G-b"),  # QUNS_RUNNING_D3D_FULL_SCREEN
         (Desktop(state=4), Config(), "G-b"),  # QUNS_PRESENTATION_MODE
         (Desktop(state=None), Config(), "G-b"),
@@ -66,6 +66,14 @@ def test_an_empty_desktop_or_explorer_window_passes() -> None:
 )
 def test_each_gate_fails_closed(desktop: Desktop, config: Config, gate: str) -> None:
     assert failed_gate(desktop, config) == gate
+
+
+@pytest.mark.parametrize("root", ["Progman", "WorkerW"])
+def test_the_desktop_itself_is_not_a_full_screen_app(root: str) -> None:
+    """Windows can call the focused desktop QUNS_BUSY; a game or a presentation still blocks."""
+    assert failed_gate(Desktop(root=(1, root), state=2), Config()) is None
+    assert failed_gate(Desktop(root=(1, root), state=3), Config()) == "G-b"
+    assert failed_gate(Desktop(root=(1, root), state=4), Config()) == "G-b"
 
 
 def test_the_explorer_com_check_runs_only_when_the_cheap_gates_pass() -> None:

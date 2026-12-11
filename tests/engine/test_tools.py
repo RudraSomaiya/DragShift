@@ -111,7 +111,7 @@ def test_params_for_a_ring_op_and_its_parent() -> None:
     assert variants.params_for("tools.image.resize.1080p") == {"box": [1920, 1080]}
     assert variants.params_for("tools.image.resize") == {"scale": 0.5}  # a drop on the parent
     assert variants.params_for("tools.image.strip") == {}
-    assert variants.params_for("tools.video.compress.discord") == {"preset": "discord"}
+    assert variants.params_for("tools.video.compress.25") == {"preset": "25"}
 
 
 def test_bitrate_drop_on_the_petal_is_not_the_lowest_choice() -> None:

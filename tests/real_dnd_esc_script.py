@@ -101,6 +101,9 @@ class FakeProbe:
     def held_modifier_vks(self) -> frozenset[int]:
         return frozenset()
 
+    def is_down(self, vk: int) -> bool:
+        return False
+
 
 class Bridge(QObject):
     """Feeds the real GestureController the events the hook would, from the Qt thread."""

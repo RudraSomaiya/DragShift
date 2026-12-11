@@ -42,6 +42,7 @@ from PySide6.QtGui import (
     QPixmap,
     QRadialGradient,
     QRegion,
+    QTransform,
 )
 from PySide6.QtWidgets import QFileIconProvider, QWidget
 
@@ -57,8 +58,16 @@ from dragshift.ui.theme import (
     OPEN_OVERSHOOT,
     OPEN_SCALE_FROM,
     PETAL_STAGGER_MS,
+    RING_CLOSE_MS,
     RING_MS,
+    RING_OVERSHOOT,
+    RING_SCALE_FROM,
+    RING_STAGGER_MS,
+    SPIN_DEG,
+    SPIN_MS,
     SWAP_MS,
+    SWAP_OUT_DEG,
+    SWAP_SPIN_DEG,
     Theme,
     label_font,
     resolve,
@@ -85,7 +94,11 @@ def _curve(kind: QEasingCurve.Type, overshoot: float | None = None) -> QEasingCu
 
 _OUT_BACK = _curve(QEasingCurve.Type.OutBack, OPEN_OVERSHOOT)  # §8.5 open
 _IN_CUBIC = _curve(QEasingCurve.Type.InCubic)  # §8.5 close
-_OUT_CUBIC = _curve(QEasingCurve.Type.OutCubic)  # §8.5 More… ring
+_OUT_CUBIC = _curve(QEasingCurve.Type.OutCubic)  # §8.5 outer ring fade-in
+_RING_BACK = _curve(QEasingCurve.Type.OutBack, RING_OVERSHOOT)  # §8.5 outer ring growth
+_SWAP_OUT = 0.45  # share of a swap in which the old petals fade out
+_SWAP_IN = 0.6  # ... and the new ones fade in
+_OUT_QUINT = _curve(QEasingCurve.Type.OutQuint)  # §8.5 open spin: fastest at the first frame
 
 
 def _mix(a: QColor, b: QColor, f: float) -> QColor:
@@ -171,6 +184,22 @@ def fit(icon: QPixmap, centre: QPointF, side: float) -> QRectF:
     return QRectF(centre.x() - size.width() / 2, centre.y() - size.height() / 2, *size.toTuple())
 
 
+def _wedge(a0: float, a1: float, radius: float) -> QPainterPath:
+    """A pie slice from ``a0`` to ``a1`` (radians, clockwise on screen) around the origin."""
+    path = QPainterPath()
+    path.moveTo(0, 0)
+    box = QRectF(-radius, -radius, 2 * radius, 2 * radius)
+    path.arcTo(box, -math.degrees(a0), -math.degrees(a1 - a0))  # Qt: degrees, anticlockwise
+    path.closeSubpath()
+    return path
+
+
+def _steps(angle: float, parent: float, step: float) -> int:
+    """How many petals of width ``step`` lie between ``angle`` and the parent petal's angle."""
+    gap = abs((angle - parent + math.pi) % (2 * math.pi) - math.pi)
+    return int(gap / step + 0.25)
+
+
 def _local_files(mime: QMimeData) -> list[Path]:
     return [Path(u.toLocalFile()) for u in mime.urls() if u.isLocalFile()]
 
@@ -215,6 +244,8 @@ class WheelWindow(QWidget):
         self._hover: int | None = None
         self._ring_of: int | None = None  # the petal whose ring is open: More… or an Op's
         self._ring_clip: QPainterPath | None = None  # the glass under an Op's ring
+        self._ring_glass: list[QPainterPath] = []  # per ring petal: its glass, while it moves
+        self._ring_ranks: list[int] = []  # per ring petal: steps away from its parent petal
         self._centre_global = QPoint()  # the wheel centre in screen coordinates
         self._icons: QFileIconProvider | None = None
         self._thumbs: dict[tuple[str, bool], QPixmap] = {}
@@ -237,7 +268,8 @@ class WheelWindow(QWidget):
         self._closing = _Tween(self, done=self._finish_close)
         self._swapping = _Tween(self)
         self._ringing = _Tween(self)
-        self._swap_from = QPixmap()  # the previous wheel, cross-faded out on a swap
+        self._ring_closing = _Tween(self, done=self._drop_ring)
+        self._swap_from = QPixmap()  # the previous wheel's petals, spun out on a swap
         self._close_now = False
         self._warm_up()
 
@@ -254,13 +286,13 @@ class WheelWindow(QWidget):
         self._place(at)
         self._glass = self._render_glass()
         stagger = PETAL_STAGGER_MS * max(0, self._n_main - 1)
-        self._opening.start(self._theme.ms(OPEN_MS + stagger))
+        self._opening.start(self._theme.ms(max(OPEN_MS + stagger, SPIN_MS)))
         self.show()
 
     def swap(self, kind: Wheel) -> None:
         """Show another wheel for the same files, in the same place (FR-1.6)."""
         animate = self.isVisible() and self._theme.ms(SWAP_MS) > 0
-        old = self._render_content() if animate else QPixmap()
+        old = self._render_content(hub=False) if animate else QPixmap()
         self._wheel = kind
         self._relayout()
         self._swap_from = old
@@ -297,7 +329,7 @@ class WheelWindow(QWidget):
     @property
     def animating(self) -> bool:
         """An open, close, swap, ring or hover animation is running (§8.5)."""
-        tweens = (self._opening, self._closing, self._swapping, self._ringing)
+        tweens = (self._opening, self._closing, self._swapping, self._ringing, self._ring_closing)
         return any(t.running for t in tweens) or self._hover_clock.isActive()
 
     def hub_text(self) -> str:
@@ -338,7 +370,9 @@ class WheelWindow(QWidget):
         self._shapes = self._shapes_for(main, geo.R_IN, geo.R_OUT)
         self._ring_of = None
         self._ring_clip = None
+        self._ring_glass, self._ring_ranks = [], []
         self._ringing.stop()
+        self._ring_closing.stop()
         self._levels.clear()
         self._set_hover(None)
         if self.isVisible():
@@ -384,30 +418,80 @@ class WheelWindow(QWidget):
         """Open the hovered petal's ring, in place of any other open one. More…'s ring goes
         all the way round; an Op's ring fans out beside its petal."""
         index = self._hover
-        if index is None or index >= self._n_main or index == self._ring_of:
+        if index is None or index >= self._n_main:
+            return
+        if self._ring_closing.running:
+            self._drop_ring()  # still folding away: finish at once, then open this one
+        if index == self._ring_of:
             return
         ring = self._ring_petals(index)
         if not ring:
             return
+        _, mid, _ = geo.sector_angles(self._n_main)[index]
         if self._shapes[index].petal.is_more:
+            angles = geo.sector_angles(len(ring))
             shapes = self._shapes_for(ring, geo.RING_IN, geo.RING_OUT)
             self._ring_clip = None
+            # The More… glass is a whole annulus: while it moves, each petal carries its slice.
+            self._ring_glass = [_wedge(a0, a1, geo.RING_OUT + 2) for a0, _, a1 in angles]
         else:
-            _, mid, _ = geo.sector_angles(self._n_main)[index]
+            angles = geo.fan_angles(mid, len(ring))
             r = (geo.RING_IN + geo.RING_OUT) / 2
             shapes = [
                 _Shape(petal, geo.sector_path(a0, a1, geo.RING_IN, geo.RING_OUT), geo.polar(m, r))
-                for petal, (a0, m, a1) in zip(ring, geo.fan_angles(mid, len(ring)), strict=True)
+                for petal, (a0, m, a1) in zip(ring, angles, strict=True)
             ]
             self._ring_clip = QPainterPath()
             for shape in shapes:
                 self._ring_clip = self._ring_clip.united(shape.path)
+            self._ring_glass = [shape.path for shape in shapes]
+        # Petals grow out from the parent petal: the nearest first, its neighbours after.
+        self._ring_ranks = [_steps(m, mid, a1 - a0) for a0, m, a1 in angles]
         self._shapes = self._shapes[: self._n_main] + shapes
         self._levels = {i: v for i, v in self._levels.items() if i < self._n_main}
         self._ring_of = index
         self._apply_size(geo.RING_WIN)
-        self._ringing.start(self._theme.ms(RING_MS))
+        stagger = RING_STAGGER_MS * max(self._ring_ranks, default=0)
+        self._ringing.start(self._theme.ms(RING_MS + stagger))
         self.update()
+
+    def _collapse_ring(self) -> None:
+        """Fold the open ring away (§8.5): the cursor went to another petal or the hub."""
+        if not self.ring_open or self._ring_closing.running:
+            return
+        self._ringing.stop()
+        stagger = RING_STAGGER_MS // 2 * max(self._ring_ranks, default=0)
+        self._ring_closing.start(self._theme.ms(RING_CLOSE_MS + stagger))
+
+    def _drop_ring(self) -> None:
+        """The ring is gone: back to the main petals and the small window."""
+        self._ring_closing.stop()
+        self._ringing.stop()
+        self._shapes = self._shapes[: self._n_main]
+        self._levels = {i: v for i, v in self._levels.items() if i < self._n_main}
+        self._ring_of = None
+        self._ring_clip = None
+        self._ring_glass, self._ring_ranks = [], []
+        if self.isVisible():
+            self._apply_size(geo.WIN)
+        self.update()
+
+    def _ring_motion(self, j: int) -> tuple[float, float]:
+        """Opacity and scale (about the wheel centre) of ring petal ``j`` as it grows out from
+        the main petals or folds back into them (§8.5)."""
+        rank = self._ring_ranks[j] if j < len(self._ring_ranks) else 0
+        if self._ring_closing.running:
+            last = max(self._ring_ranks, default=0)
+            delay = RING_STAGGER_MS // 2 * (last - rank)  # the outermost folds first
+            t = max(0.0, min(1.0, (self._ring_closing.elapsed_ms - delay) / RING_CLOSE_MS))
+            shown = 1 - _IN_CUBIC.valueForProgress(t)
+            return shown, RING_SCALE_FROM + (1 - RING_SCALE_FROM) * shown
+        if self._ringing.running:
+            delay = RING_STAGGER_MS * rank
+            t = max(0.0, min(1.0, (self._ringing.elapsed_ms - delay) / RING_MS))
+            grow = _RING_BACK.valueForProgress(t)
+            return _OUT_CUBIC.valueForProgress(t), RING_SCALE_FROM + (1 - RING_SCALE_FROM) * grow
+        return 1.0, 1.0
 
     def _render_glass(self) -> glass.Glass:
         """§8.4: snapshot the desktop under the wheel (and its ring) and render the glass."""
@@ -420,8 +504,22 @@ class WheelWindow(QWidget):
 
     # --- hover and hit-testing --------------------------------------------------------------
     def _hit(self, pos: QPointF) -> int | None:
-        active = self._shapes if self.ring_open else self._shapes[: self._n_main]
+        live = self.ring_open and not self._ring_closing.running  # a folding ring takes nothing
+        active = self._shapes if live else self._shapes[: self._n_main]
         return geo.hit_test([s.path for s in active], pos - self._centre())
+
+    def _follow(self, pos: QPointF) -> int | None:
+        """Hover what is under ``pos``. An open ring folds away as soon as the cursor is on
+        another main petal or on the hub; the gap to the ring and the ring keep it open."""
+        index = self._hit(pos)
+        if self.ring_open:
+            on_main = index is not None and index < self._n_main and index != self._ring_of
+            v = pos - self._centre()
+            on_hub = index is None and math.hypot(v.x(), v.y()) < geo.R_IN
+            if on_main or on_hub:
+                self._collapse_ring()
+        self._set_hover(index)
+        return index
 
     def _set_hover(self, index: int | None) -> None:
         if index == self._hover:
@@ -431,7 +529,7 @@ class WheelWindow(QWidget):
         opens = (
             index is not None
             and index < self._n_main
-            and index != self._ring_of
+            and (index != self._ring_of or self._ring_closing.running)
             and self._shapes[index].petal.enabled
             and bool(self._ring_petals(index))
         )
@@ -481,8 +579,7 @@ class WheelWindow(QWidget):
             self._set_files(files)
 
     def _track(self, event: QDragMoveEvent) -> None:
-        index = self._hit(event.position())
-        self._set_hover(index)
+        index = self._follow(event.position())
         _decide(event, self._is_target(index))
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
@@ -494,7 +591,7 @@ class WheelWindow(QWidget):
         # CopyAction only. Qt follows it at once with a move, which is accepted only over an
         # enabled petal, so the effect reported to Explorer is still "none" anywhere else.
         self._sync(_local_files(event.mimeData()))
-        self._set_hover(self._hit(event.position()))
+        self._follow(event.position())
         _decide(event, True)
 
     def dragMoveEvent(self, event: QDragMoveEvent) -> None:
@@ -531,12 +628,13 @@ class WheelWindow(QWidget):
             self._closing.start(self._theme.ms(CLOSE_MS))
             return
         self._close_now = False
-        for tween in (self._opening, self._swapping, self._ringing):
+        for tween in (self._opening, self._swapping, self._ringing, self._ring_closing):
             tween.stop()
         self._hover_clock.stop()
         self._hover = None
         self._levels.clear()
         self._ring_of = None
+        self._ring_glass, self._ring_ranks = [], []
         super().closeEvent(event)
         self.closed.emit()
 
@@ -583,20 +681,44 @@ class WheelWindow(QWidget):
             opacity *= 1 - _IN_CUBIC.valueForProgress(self._closing.progress)
         return opacity, scale
 
+    def spin(self) -> float:
+        """The petals' rotation in degrees while the wheel opens or swaps (§8.5): they show up
+        already turning and only slow down, so there is no wind-up. 0 once settled."""
+        if self._swapping.running:  # a swap takes over from an open still in progress
+            return -SWAP_SPIN_DEG * (1 - _OUT_QUINT.valueForProgress(self._swapping.progress))
+        if not self._opening.running:
+            return 0.0
+        t = min(1.0, self._opening.elapsed_ms / SPIN_MS)
+        return -SPIN_DEG * (1 - _OUT_QUINT.valueForProgress(t))
+
     def _petal_alpha(self, i: int) -> float:
         """Petals fade in one after another, PETAL_STAGGER_MS apart (§8.5)."""
+        if self._swapping.running:  # all together, in the first part of the swap
+            return _OUT_CUBIC.valueForProgress(min(1.0, self._swapping.progress / _SWAP_IN))
         if not self._opening.running:
             return 1.0
         return max(0.0, min(1.0, (self._opening.elapsed_ms - PETAL_STAGGER_MS * i) / OPEN_MS))
 
-    def _clip_ring(self, p: QPainter) -> None:
-        """The More… ring expands radially from its inner edge (§8.5)."""
-        if self._ringing.running:
-            t = _OUT_CUBIC.valueForProgress(self._ringing.progress)
-            r = geo.RING_IN + (geo.RING_OUT + 1 - geo.RING_IN) * t
-            circle = QPainterPath()
-            circle.addEllipse(QPointF(0, 0), r, r)
-            p.setClipPath(circle, Qt.ClipOperation.IntersectClip)
+    def _paint_ring_glass(self, p: QPainter, layer: QPixmap) -> None:
+        """The glass under the open ring. While it moves, each petal's piece of glass moves
+        with it; at rest it is drawn in one go, so the pieces leave no seams."""
+        if not (self._ringing.running or self._ring_closing.running):
+            p.save()
+            if self._ring_clip is not None:
+                p.setClipPath(self._ring_clip, Qt.ClipOperation.IntersectClip)
+            self._draw_layer(p, layer)
+            p.restore()
+            return
+        base = p.opacity()
+        for j, piece in enumerate(self._ring_glass):
+            shown, s = self._ring_motion(j)
+            if shown <= 0:
+                continue
+            p.save()
+            p.setOpacity(base * shown)
+            p.setClipPath(QTransform.fromScale(s, s).map(piece), Qt.ClipOperation.IntersectClip)
+            self._draw_layer(p, layer)
+            p.restore()
 
     @staticmethod
     def _draw_layer(p: QPainter, layer: QPixmap) -> None:
@@ -617,24 +739,22 @@ class WheelWindow(QWidget):
         if self._glass is not None:
             self._draw_layer(p, self._glass.disc)
             if self.ring_open:
-                p.save()
-                self._clip_ring(p)
-                if self._ring_clip is not None:
-                    p.setClipPath(self._ring_clip, Qt.ClipOperation.IntersectClip)
-                self._draw_layer(p, self._glass.ring)
-                p.restore()
+                self._paint_ring_glass(p, self._glass.ring)
         if self._swapping.running and not self._swap_from.isNull():
-            v = self._swapping.progress  # §8.5 swap: cross-fade
-            p.setOpacity(opacity * (1 - v))
+            # §8.5 swap: the old petals keep turning the same way while they fade out.
+            out = _OUT_CUBIC.valueForProgress(min(1.0, self._swapping.progress / _SWAP_OUT))
+            p.save()
+            p.setOpacity(opacity * (1 - out))
+            p.rotate(SWAP_OUT_DEG * out)
             self._draw_layer(p, self._swap_from)
-            p.setOpacity(opacity * v)
+            p.restore()
         self._paint_content(p)
         p.end()
         if self._thumb_path is not None:
             QTimer.singleShot(0, self._load_thumb)
 
-    def _render_content(self) -> QPixmap:
-        """Petals and hub as they are now, as a glass.SIZE layer (for the swap cross-fade)."""
+    def _render_content(self, hub: bool = True) -> QPixmap:
+        """Petals (and the hub) as they are now, as a glass.SIZE layer (for the swap)."""
         dpr = self.devicePixelRatioF()
         pm = QPixmap(round(glass.SIZE * dpr), round(glass.SIZE * dpr))
         pm.setDevicePixelRatio(dpr)
@@ -642,25 +762,32 @@ class WheelWindow(QWidget):
         p = QPainter(pm)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
         p.translate(glass.SIZE / 2, glass.SIZE / 2)
-        self._paint_content(p)
+        self._paint_content(p, hub=hub)
         p.end()
         return pm
 
-    def _paint_content(self, p: QPainter) -> None:
+    def _paint_content(self, p: QPainter, hub: bool = True) -> None:
         """Petals, the open ring's petals and the hub, around the painter origin."""
         base = p.opacity()
         p.setFont(self._font)
+        p.save()
+        p.rotate(self.spin())  # the petals turn as one body; the glass and the hub stay still
         for i, shape in enumerate(self._shapes[: self._n_main]):
             p.setOpacity(base * self._petal_alpha(i))
             self._paint_petal(p, shape, self._levels.get(i, 0.0))
+        p.restore()
         p.setOpacity(base)
-        if self.ring_open:
+        for i in range(self._n_main, len(self._shapes)):
+            shown, s = self._ring_motion(i - self._n_main)
+            if shown <= 0:
+                continue
             p.save()
-            self._clip_ring(p)
-            for i in range(self._n_main, len(self._shapes)):
-                self._paint_petal(p, self._shapes[i], self._levels.get(i, 0.0))
+            p.setOpacity(base * shown)
+            p.scale(s, s)  # about the wheel centre: the petal slides out from the main ring
+            self._paint_petal(p, self._shapes[i], self._levels.get(i, 0.0))
             p.restore()
-        self._paint_hub(p)
+        if hub:
+            self._paint_hub(p)
 
     def _paint_petal(self, p: QPainter, shape: _Shape, level: float) -> None:
         """One petal; ``level`` is its hover transition, 0 (rest) to 1 (hovered) (§8.3)."""

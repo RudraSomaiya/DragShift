@@ -87,7 +87,7 @@
 | S1 | Drag `Page 001.pdf` from the desktop, tap **Shift**, drop on **DOCX** | `Page 001.docx` appears next to the PDF. A toast offers Open / Show in folder / Undo. |
 | S2 | Drag `photo.heic`, tap **Shift**, drop on **JPG** | `photo.jpg` is created. The original is untouched. |
 | S3 | Drag a screenshot, tap **Ctrl**, drop on **Add BG** | The Add BG dialog opens. The user tunes it and clicks Save; `screenshot BG.png` is created. |
-| S4 | Drag a 200 MB video, tap **Ctrl**, drop on **Compress → Discord (10 MB)** | `video Compressed.mp4` ≤ 10 MB. A progress toast is shown while it runs. |
+| S4 | Drag a 200 MB video, tap **Ctrl**, drop on **Compress → −75 %** | `video Compressed.mp4` ≤ 50 MB (a quarter of the source). A progress toast is shown while it runs. |
 | S5 | Drag 3 PDFs, tap **Ctrl**, drop on **Merge** | `Merged.pdf` is created in the folder of the first file. |
 | S6 | Drag a folder, tap **Alt**, drop on **Copy path** | The path is on the clipboard and a toast confirms it. |
 | S7 | Click an empty spot on the desktop, tap **Shift** | The apps wheel opens at the cursor. Clicking "VS Code" launches it. |
@@ -147,7 +147,7 @@
 | ID | Requirement | Priority |
 |---|---|---|
 | FR-3.1 | A **tap** of the Apps modifier (default Shift) opens the **Apps wheel**. A tap of the Sites modifier (default Ctrl) opens the **Sites wheel**. Tap = key-down then key-up within **300 ms**, with no other key, mouse button, or wheel scroll in between, and not an auto-repeat. A **double-tap** mode (two taps within 350 ms) can be chosen in Settings. | MUST |
-| FR-3.2 | **Gates.** All must pass, or nothing happens: **G-a** the foreground window's root class is `Progman`, `WorkerW`, or `CabinetWClass`; **G-b** `SHQueryUserNotificationState` is not `QUNS_RUNNING_D3D_FULL_SCREEN`, `QUNS_PRESENTATION_MODE`, or `QUNS_BUSY`; **G-c** the focused control is not a text input (the `GetGUIThreadInfo().hwndFocus` class is not `Edit`, `RichEdit*`, or `Windows.UI.Input.InputSite.WindowClass`); **G-d** no items are selected in the foreground Explorer view or on the desktop; **G-e** the foreground process is not in the user's blocklist; **G-f** gestures are not paused. | MUST |
+| FR-3.2 | **Gates.** All must pass, or nothing happens: **G-a** the foreground window's root class is `Progman`, `WorkerW`, or `CabinetWClass`; **G-b** `SHQueryUserNotificationState` is not `QUNS_RUNNING_D3D_FULL_SCREEN`, `QUNS_PRESENTATION_MODE`, or `QUNS_BUSY` (`QUNS_BUSY` is ignored when the desktop itself is in front: Windows reports the full-screen desktop window as busy); **G-c** the focused control is not a text input (the `GetGUIThreadInfo().hwndFocus` class is not `Edit`, `RichEdit*`, or `Windows.UI.Input.InputSite.WindowClass`); **G-d** no items are selected in the foreground Explorer view or on the desktop; **G-e** the foreground process is not in the user's blocklist; **G-f** gestures are not paused. | MUST |
 | FR-3.3 | The Apps wheel has up to **8 slots**. A slot can be an `.exe`, an `.lnk`, a folder, or a Store/UWP app (`shell:AppsFolder\<AUMID>`). Launch with `os.startfile` (or `explorer.exe shell:AppsFolder\…` for AUMIDs). Icons come from `QFileIconProvider`. | MUST |
 | FR-3.4 | The Sites wheel has up to **8 slots** of `{label, url}`. Open with the default browser (`os.startfile(url)`). The favicon is fetched **once** when a site is added (`https://<host>/favicon.ico`, falling back to a letter monogram) and cached in `%APPDATA%\DragShift\icons\`. No network access happens at any other time. | MUST |
 | FR-3.5 | Quick Launch wheels open centred on the cursor (clamped to the work area). Select by clicking a petal or pressing `1`–`8`. Close with Esc, a click outside, or 10 s of inactivity. These wheels **may** take focus so they receive keys. | MUST |
@@ -158,7 +158,7 @@
 |---|---|---|
 | FR-4.1 | Each Op in §6 MUST be implemented as a registered Op (§9.4) and be reachable from its wheel. | MUST |
 | FR-4.2 | Multi-file drops: Ops with `multi="each"` run once per file. Ops with `multi="all"` (Merge, Images → single PDF, Zip) run once over all the files. | MUST |
-| FR-4.3 | **Size presets** MUST be available in **every compress tool** (image, PDF, video, audio): **Email (25 MB)**, **WhatsApp (16 MB)**, **Discord (10 MB)**, **Small (≈ 50 % size)**, and **Custom…** (opens a dialog with a target MB or a quality value). Presets show as an outer ring when the user hovers "Compress", so a single drop is enough. | MUST |
+| FR-4.3 | **Size presets** MUST be available in **every compress tool** (image, PDF, video, audio): **−10 %**, **−25 %**, **−50 %**, **−75 %** (each file at most that much smaller than it was; a drop on Compress itself runs −50 %), and **Custom…** (opens a dialog with a percentage, a target MB or a quality value). Presets show as an outer ring when the user hovers "Compress", so a single drop is enough. | MUST |
 | FR-4.4 | When a target size cannot be reached (e.g. a 2 h video into 10 MB at an acceptable bitrate), the job MUST still write the best effort, and the toast says "Couldn't reach 10 MB — got 14.2 MB". | MUST |
 | FR-4.5 | Long jobs (> 1 s) show a progress toast with a Cancel button. Cancel kills the worker or subprocess and deletes the partial output. | MUST |
 
@@ -179,7 +179,7 @@
 | FR-6.1 | `uv run dragshift` starts the app in the foreground with console logs. | MUST |
 | FR-6.2 | `uv run dragshift --background` relaunches itself detached with `pythonw.exe` (no console) and exits. | MUST |
 | FR-6.3 | Only a single instance may run (named mutex `Local\DragShift.SingleInstance`). A second launch tells the first to open Settings, then exits. | MUST |
-| FR-6.4 | CLI sub-commands (for tests and scripting): `dragshift convert <paths…> --to <fmt>`, `dragshift tool <op-id> <paths…> [--preset discord]`, `dragshift ops <path>` (lists the valid Ops). They run headless and print the output paths. | MUST |
+| FR-6.4 | CLI sub-commands (for tests and scripting): `dragshift convert <paths…> --to <fmt>`, `dragshift tool <op-id> <paths…> [--preset 50]`, `dragshift ops <path>` (lists the valid Ops). They run headless and print the output paths. | MUST |
 | FR-6.5 | Logs go to `%LOCALAPPDATA%\DragShift\logs\dragshift.log` (rotating, 1 MB × 3). | MUST |
 | FR-7.1 | Tray icon menu: **Settings…**, **History ▸**, **Pause gestures** (toggle), **Open log folder**, **Quit**. | MUST |
 | FR-7.2 | The **Autostart** toggle writes or removes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\DragShift` = `"<venv>\Scripts\pythonw.exe" -m dragshift`. | MUST |
@@ -293,10 +293,10 @@ The desktop behind a wheel is effectively static while the wheel is open, so we 
 ### 8.5 Motion
 | Event | Animation |
 |---|---|
-| Wheel open | scale 0.85 → 1.0 and opacity 0 → 1, **140 ms** `OutBack(1.2)`; petals fade in staggered by 12 ms |
+| Wheel open | scale 0.85 → 1.0 and opacity 0 → 1, **140 ms** `OutBack(1.2)`; petals fade in staggered by 12 ms and arrive already turning: −80° → 0°, 480 ms `OutQuint` (glass and hub stay still) |
 | Wheel close | opacity → 0, 90 ms `InCubic` |
-| Wheel swap (FR-1.6) | 120 ms cross-fade |
-| More… ring | radial expand 160 ms `OutCubic` |
+| Wheel swap (FR-1.6) | 380 ms: the old petals turn on 30° as they fade out, the new ones arrive already turning (−45° → 0°, `OutQuint`) and fade in; the hub stays still. Also during an open |
+| Outer ring (More…, Compress ▸, Resize ▸ …) | each petal fades in and grows out from the main ring (scale 0.9 → 1.0, 220 ms `OutBack(1.3)`), staggered 22 ms outwards from its parent petal. It folds back (140 ms `InCubic`, outermost first) as soon as the cursor is on another main petal or the hub |
 | Toast | slide-up 12 px + fade, 160 ms; auto-hide after 6 s; pauses while hovered |
 | Reduced motion | all durations become 0 (instant) |
 
@@ -600,7 +600,7 @@ It keeps at most 20 jobs (FIFO), newest first, and writes atomically. Cancelled 
 ### 11.2 Manual checklist (`docs/manual-test-checklist.md`; tick the relevant items in every PR)
 1. Desktop: drag JPG → Shift → drop on PNG → the PNG exists **and the JPG is still in place** (not moved).
 2. Explorer window: the same, then with 3 files selected → 3 outputs.
-3. Ctrl wheel → Compress → Discord preset on a video → ≤ 10 MB or a best-effort message.
+3. Ctrl wheel → Compress → −75 % preset on a video → ≤ a quarter of the size or a best-effort message.
 4. Alt wheel → Copy path on a folder.
 5. Swap Shift → Ctrl → Alt mid-drag; Esc cancels; dropping on the hub or outside does nothing.
 6. Drag text from a browser + Shift → "Unsupported" (or no wheel).
