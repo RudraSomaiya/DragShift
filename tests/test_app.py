@@ -256,11 +256,11 @@ def test_a_drop_on_a_compress_preset_sends_its_preset(
     """FR-4.3: one drop on the ring is enough; Settings decides whether PNG may become WebP."""
     submitted: list[tuple] = []
     monkeypatch.setattr(the_app.jobs, "submit", lambda *a, **k: submitted.append(a) or "id")
-    the_app.wheel.dropped.emit("tools.image.compress.discord", [Path("C:/x/a.png")])
+    the_app.wheel.dropped.emit("tools.image.compress.25", [Path("C:/x/a.png")])
     the_app.wheel.dropped.emit("tools.image.compress", [Path("C:/x/a.png")])
     assert [s[2] for s in submitted] == [
-        {"quality": 85, "dpi": 300, "preset": "discord", "allow_format_change": False},
-        {"quality": 85, "dpi": 300, "allow_format_change": False},  # Small, in the worker
+        {"quality": 85, "dpi": 300, "preset": "25", "allow_format_change": False},
+        {"quality": 85, "dpi": 300, "allow_format_change": False},  # −50 %, in the worker
     ]
 
 
@@ -274,6 +274,7 @@ def test_custom_compress_asks_first_and_runs_on_accept(
     the_app.wheel.dropped.emit("tools.image.compress.custom", [src])
     dialog = the_app._dialog
     assert dialog.isVisible() and submitted == []
+    dialog.by_size.setChecked(True)
     dialog.target.setValue(2.5)
     dialog.accept()
     assert submitted == [

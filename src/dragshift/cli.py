@@ -70,7 +70,7 @@ def tool(op_id: str, paths: list[str], preset: str | None) -> int:
     if not registry.accepts(found, files):
         _err(f"{op_id} does not accept {', '.join(p.name for p in files)}")
         return USAGE
-    # A preset ring Op (tools.video.compress.discord) carries its preset; --preset overrides.
+    # A preset ring Op (tools.video.compress.50) carries its preset; --preset overrides.
     params = variants.params_for(op_id)
     params |= {"preset": preset} if preset else {}
     return run_op(found, files, params)

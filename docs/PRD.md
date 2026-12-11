@@ -87,7 +87,7 @@
 | S1 | Drag `Page 001.pdf` from the desktop, tap **Shift**, drop on **DOCX** | `Page 001.docx` appears next to the PDF. A toast offers Open / Show in folder / Undo. |
 | S2 | Drag `photo.heic`, tap **Shift**, drop on **JPG** | `photo.jpg` is created. The original is untouched. |
 | S3 | Drag a screenshot, tap **Ctrl**, drop on **Add BG** | The Add BG dialog opens. The user tunes it and clicks Save; `screenshot BG.png` is created. |
-| S4 | Drag a 200 MB video, tap **Ctrl**, drop on **Compress → Discord (10 MB)** | `video Compressed.mp4` ≤ 10 MB. A progress toast is shown while it runs. |
+| S4 | Drag a 200 MB video, tap **Ctrl**, drop on **Compress → −75 %** | `video Compressed.mp4` ≤ 50 MB (a quarter of the source). A progress toast is shown while it runs. |
 | S5 | Drag 3 PDFs, tap **Ctrl**, drop on **Merge** | `Merged.pdf` is created in the folder of the first file. |
 | S6 | Drag a folder, tap **Alt**, drop on **Copy path** | The path is on the clipboard and a toast confirms it. |
 | S7 | Click an empty spot on the desktop, tap **Shift** | The apps wheel opens at the cursor. Clicking "VS Code" launches it. |
@@ -158,7 +158,7 @@
 |---|---|---|
 | FR-4.1 | Each Op in §6 MUST be implemented as a registered Op (§9.4) and be reachable from its wheel. | MUST |
 | FR-4.2 | Multi-file drops: Ops with `multi="each"` run once per file. Ops with `multi="all"` (Merge, Images → single PDF, Zip) run once over all the files. | MUST |
-| FR-4.3 | **Size presets** MUST be available in **every compress tool** (image, PDF, video, audio): **Email (25 MB)**, **WhatsApp (16 MB)**, **Discord (10 MB)**, **Small (≈ 50 % size)**, and **Custom…** (opens a dialog with a target MB or a quality value). Presets show as an outer ring when the user hovers "Compress", so a single drop is enough. | MUST |
+| FR-4.3 | **Size presets** MUST be available in **every compress tool** (image, PDF, video, audio): **−10 %**, **−25 %**, **−50 %**, **−75 %** (each file at most that much smaller than it was; a drop on Compress itself runs −50 %), and **Custom…** (opens a dialog with a percentage, a target MB or a quality value). Presets show as an outer ring when the user hovers "Compress", so a single drop is enough. | MUST |
 | FR-4.4 | When a target size cannot be reached (e.g. a 2 h video into 10 MB at an acceptable bitrate), the job MUST still write the best effort, and the toast says "Couldn't reach 10 MB — got 14.2 MB". | MUST |
 | FR-4.5 | Long jobs (> 1 s) show a progress toast with a Cancel button. Cancel kills the worker or subprocess and deletes the partial output. | MUST |
 
@@ -179,7 +179,7 @@
 | FR-6.1 | `uv run dragshift` starts the app in the foreground with console logs. | MUST |
 | FR-6.2 | `uv run dragshift --background` relaunches itself detached with `pythonw.exe` (no console) and exits. | MUST |
 | FR-6.3 | Only a single instance may run (named mutex `Local\DragShift.SingleInstance`). A second launch tells the first to open Settings, then exits. | MUST |
-| FR-6.4 | CLI sub-commands (for tests and scripting): `dragshift convert <paths…> --to <fmt>`, `dragshift tool <op-id> <paths…> [--preset discord]`, `dragshift ops <path>` (lists the valid Ops). They run headless and print the output paths. | MUST |
+| FR-6.4 | CLI sub-commands (for tests and scripting): `dragshift convert <paths…> --to <fmt>`, `dragshift tool <op-id> <paths…> [--preset 50]`, `dragshift ops <path>` (lists the valid Ops). They run headless and print the output paths. | MUST |
 | FR-6.5 | Logs go to `%LOCALAPPDATA%\DragShift\logs\dragshift.log` (rotating, 1 MB × 3). | MUST |
 | FR-7.1 | Tray icon menu: **Settings…**, **History ▸**, **Pause gestures** (toggle), **Open log folder**, **Quit**. | MUST |
 | FR-7.2 | The **Autostart** toggle writes or removes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\DragShift` = `"<venv>\Scripts\pythonw.exe" -m dragshift`. | MUST |
@@ -600,7 +600,7 @@ It keeps at most 20 jobs (FIFO), newest first, and writes atomically. Cancelled 
 ### 11.2 Manual checklist (`docs/manual-test-checklist.md`; tick the relevant items in every PR)
 1. Desktop: drag JPG → Shift → drop on PNG → the PNG exists **and the JPG is still in place** (not moved).
 2. Explorer window: the same, then with 3 files selected → 3 outputs.
-3. Ctrl wheel → Compress → Discord preset on a video → ≤ 10 MB or a best-effort message.
+3. Ctrl wheel → Compress → −75 % preset on a video → ≤ a quarter of the size or a best-effort message.
 4. Alt wheel → Copy path on a folder.
 5. Swap Shift → Ctrl → Alt mid-drag; Esc cancels; dropping on the hub or outside does nothing.
 6. Drag text from a browser + Shift → "Unsupported" (or no wheel).
