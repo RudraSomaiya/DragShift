@@ -183,8 +183,10 @@ def test_pdf_is_the_second_petal_with_either_suite(
     monkeypatch.setattr(office, "soffice_exe", lambda: soffice)
     assert labels("a.docx") == ["PDF", "MD", "TXT", "HTML", "EPUB", "ODT", "RTF"]
     assert labels("a.odt", "b.rtf")[:2] == ["DOCX", "PDF"]
-    for other in ("a.md", "a.txt", "a.html", "a.epub"):
-        assert "PDF" not in labels(other)
+    for other in ("a.md", "a.txt", "a.html", "a.epub"):  # Markdown has its own PDF Op
+        assert "convert.document.pdf" not in [
+            o.id for o in registry.ops_for([Path(other)], "convert")
+        ]
 
 
 def test_no_pdf_petal_without_an_office_suite(monkeypatch: pytest.MonkeyPatch) -> None:
