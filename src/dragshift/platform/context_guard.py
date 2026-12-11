@@ -21,6 +21,9 @@ QUNS_BUSY = 2  # a full-screen app that is not D3D (a video player, say)
 QUNS_RUNNING_D3D_FULL_SCREEN = 3  # a full-screen game
 QUNS_PRESENTATION_MODE = 4
 BLOCKING_STATES = frozenset({QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE})
+# The desktop window covers the whole monitor, and Windows can report it as a full-screen app
+# (QUNS_BUSY) once it has the focus. With the desktop itself in front, no full-screen app is.
+DESKTOP_CLASSES = frozenset({"Progman", "WorkerW"})
 
 # G-c: classes of a focused text input (renaming a file, the Explorer address or search box)
 TEXT_INPUT_CLASSES = frozenset({"edit", "windows.ui.input.inputsite.windowclass"})
@@ -62,7 +65,8 @@ def failed_gate(probe: ContextProbe, config: Config) -> str | None:
     if focused is None or is_text_input(focused):
         return "G-c"
     state = probe.notification_state()
-    if state is None or state in BLOCKING_STATES:
+    desktop_busy = state == QUNS_BUSY and root_class in DESKTOP_CLASSES
+    if state is None or (state in BLOCKING_STATES and not desktop_busy):
         return "G-b"
     if config.general.blocklist:
         process = probe.foreground_process()
