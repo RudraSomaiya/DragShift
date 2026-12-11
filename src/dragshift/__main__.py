@@ -4,7 +4,7 @@ dragshift                     run in the foreground with console logs (FR-6.1)
 dragshift --background        relaunch detached with pythonw.exe, no console (FR-6.2)
 dragshift ops <paths...>      list the Ops valid for these files (FR-6.4)
 dragshift convert <paths...> --to <fmt>
-dragshift tool <op-id> <paths...> [--preset discord]
+dragshift tool <op-id> <paths...> [--preset 50]
 """
 
 import argparse
@@ -36,7 +36,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("tool", help="run an operation by id, e.g. tool tools.image.compress a.png")
     p.add_argument("op_id")
     p.add_argument("paths", nargs="+")
-    p.add_argument("--preset", help="a size preset, e.g. discord (FR-4.3)")
+    p.add_argument("--preset", help="a compress preset: 10, 25, 50 or 75 (%% smaller) (FR-4.3)")
     return parser
 
 

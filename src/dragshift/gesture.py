@@ -54,6 +54,11 @@ DROP_GRACE_MS = 400  # after LMB up over the wheel, wait this long for the drop 
 # once, none in 8 of 8 when closing 100 ms or more after Esc.
 ESC_CLOSE_DELAY_MS = 150
 TAP_MS = 300  # FR-3.1: longest key-down to key-up of a tap
+# A key-up the hooks never saw (Win+L, a UAC prompt, a key released over an elevated window)
+# would leave the key "held" forever, and every later tap would look like a chord. A key that
+# went down longer ago than this and is no longer physically down is forgotten. It is longer
+# than the slowest auto-repeat delay (1 s), so a held key keeps refreshing its time.
+STALE_KEY_MS = 1500
 DOUBLE_TAP_MS = 350  # FR-3.1 double-tap mode: first tap's key-up to the second's key-down
 VK_ESCAPE = 0x1B
 # Left/right/generic virtual keys -> modifier name, as used by config.keys
@@ -85,6 +90,7 @@ class Probe(Protocol):
     def root_at(self, x: int, y: int) -> tuple[int, str]: ...
     def sys_drag_image_visible(self) -> bool: ...
     def held_modifier_vks(self) -> frozenset[int]: ...
+    def is_down(self, vk: int) -> bool: ...
 
 
 class GestureController(QObject):
@@ -109,6 +115,7 @@ class GestureController(QObject):
         self._cursor_pos = cursor_pos
         self._state = State.IDLE
         self._down_vks: set[int] = set()  # keys currently down, from the event stream
+        self._down_at: dict[int, int] = {}  # their last key-down (or auto-repeat), t_ns
         self._held_at_press: set[int] = set()  # modifiers already down when LMB went down
         self._press_pos = (0, 0)
         self._press_root: tuple[int, str] = (0, "")
@@ -160,6 +167,7 @@ class GestureController(QObject):
     def on_hooks_reinstalled(self) -> None:
         """The hooks were re-installed, so events were missed (a button-up, say): start over."""
         self._down_vks.clear()
+        self._down_at.clear()
         self._first_tap = None
         self._close_wheel()
         self._to_idle()
@@ -171,11 +179,13 @@ class GestureController(QObject):
             self._key_down(ev.vk, ev.t_ns)
         elif kind is InputKind.KEY_UP:
             self._down_vks.discard(ev.vk)
+            self._down_at.pop(ev.vk, None)
             self._held_at_press.discard(ev.vk)  # released: pressing it again is a new press
             if self._state is State.TAP_PENDING and ev.vk == self._tap[0]:
                 self._tap_up(ev.vk, ev.t_ns)
         elif kind is InputKind.LBUTTON_DOWN:
             self._cancel_tap()
+            self._forget_stale(ev.t_ns)
             self._lmb_down(ev.x, ev.y)
         elif kind is InputKind.MOUSE_MOVE:
             self._move(ev.x, ev.y)
@@ -216,10 +226,25 @@ class GestureController(QObject):
             self._to_idle()
 
     # --- keyboard
+    def _forget_stale(self, t_ns: int, pressed: int | None = None) -> None:
+        """Drop keys whose key-up the hooks missed (see STALE_KEY_MS). ``pressed`` is going
+        down again now: without a key-up in between, long after its last auto-repeat, its old
+        key-up was missed and this is a new press, not a repeat."""
+        stale_ns = STALE_KEY_MS * 1_000_000
+        for vk in list(self._down_vks):
+            if t_ns - self._down_at.get(vk, t_ns) <= stale_ns:
+                continue
+            if vk == pressed or not self._probe.is_down(vk):
+                log.debug("forgetting key %#x: its key-up was missed", vk)
+                self._down_vks.discard(vk)
+                self._down_at.pop(vk, None)
+
     def _key_down(self, vk: int, t_ns: int) -> None:
+        self._forget_stale(t_ns, pressed=vk)
         repeat = vk in self._down_vks
         others_held = bool(self._down_vks - {vk})
         self._down_vks.add(vk)
+        self._down_at[vk] = t_ns
         if self._state in (State.IDLE, State.TAP_PENDING):
             self._tap_down(vk, t_ns, chord=repeat or others_held)
             return
@@ -260,6 +285,8 @@ class GestureController(QObject):
     # --- taps (FR-3.1)
     def _tap_down(self, vk: int, t_ns: int, *, chord: bool) -> None:
         """A key went down while idle. Only a lone launch modifier starts a tap."""
+        if self._state is State.TAP_PENDING and t_ns - self._tap[1] > TAP_MS * 1_000_000:
+            self._state = State.IDLE  # too old to end as a tap: its key-up was missed
         if self._state is State.TAP_PENDING or chord:
             self._cancel_tap()  # a second key, or auto-repeat: a chord or a hold, not a tap
             return
@@ -286,7 +313,9 @@ class GestureController(QObject):
         # the focus, so G-a would fail: the tap goes straight through, to swap or close it.
         gate = None if self._launcher_open() else failed_gate(self._context, self._config)
         if gate is not None:
-            log.debug("%s tap ignored: gate %s failed", kind, gate)
+            # Over Explorer or the desktop a tap that does nothing is a surprise: say why.
+            level = logging.DEBUG if gate in ("G-a", "G-f") else logging.INFO
+            log.log(level, "%s tap ignored: gate %s failed", kind, gate)
             return
         self.quick_launch.emit(kind, self._cursor_pos())
 

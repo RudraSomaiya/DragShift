@@ -4,7 +4,7 @@ Source: PRD §11.2. In every PR, tick the items your change affects and paste th
 
 - [ ] 1. Desktop: drag a JPG, press **Shift**, drop on **PNG**. The PNG exists, **and the JPG is still in place (not moved)**.
 - [ ] 2. Explorer window: same as item 1. Then repeat with 3 files selected; you should get 3 outputs.
-- [ ] 3. **Ctrl** wheel: Compress → **Discord** preset on a video. The output is ≤ 10 MB, or the toast shows a best-effort message.
+- [ ] 3. **Ctrl** wheel: Compress → **−75 %** preset on a video. The output is at most a quarter of the source size, or the toast shows a best-effort message. Every preset label reads in full.
 - [ ] 4. **Alt** wheel: Copy path on a folder. The clipboard holds the path.
 - [ ] 5. Swap Shift → Ctrl → Alt during one drag. **Esc** cancels. Dropping on the hub or outside the wheel does nothing.
 - [ ] 6. Drag text from a browser and press Shift. You see "Unsupported" (or no wheel).
@@ -15,5 +15,6 @@ Source: PRD §11.2. In every PR, tick the items your change affects and paste th
 - [ ] 11. Undo works from the toast and from tray → History.
 - [ ] 12. Turn autostart on and reboot: DragShift is running. `--background` leaves no console window.
 - [ ] 13. Leave it idle for 2 min. Private bytes are ≤ 60 MB (`Get-Process pythonw | Select-Object Id,PM,WS`), and no worker processes are running.
-- [ ] 15. Drag a Markdown file with a heading, a table, a link and a local image, press **Shift**, drop on **PDF**. The PDF shows them formatted (not as Markdown source), the link opens in the browser, and the .md is still in place.
-- [ ] 16. Print any web page with **Microsoft Print to PDF**, drag the PDF, press **Shift**, drop on **MD**. With Tesseract installed, the .md has the page's text and the toast says it used OCR. Without Tesseract, the toast says the PDF has no text layer and no empty .md is left.
+- [ ] 14. Wheel motion: the petals arrive already turning and settle. Hover **Compress**: its ring fans out from the petal. Move to another petal or the hub: the ring folds away. With reduced motion on, all of this is instant.
+- [ ] 16. Drag a Markdown file with a heading, a table, a link and a local image, press **Shift**, drop on **PDF**. The PDF shows them formatted (not as Markdown source), the link opens in the browser, and the .md is still in place.
+- [ ] 17. Print any web page with **Microsoft Print to PDF**, drag the PDF, press **Shift**, drop on **MD**. With Tesseract installed, the .md has the page's text and the toast says it used OCR. Without Tesseract, the toast says the PDF has no text layer and no empty .md is left.

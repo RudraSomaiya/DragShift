@@ -507,3 +507,31 @@ def test_hovering_another_op_with_a_ring_swaps_the_ring(
     dropped = recorder(wheel.dropped)
     send(wheel, "drop", target, mime)
     assert dropped[0][0] == "actions.move_to.1"
+
+
+# --- the ring folds away when the cursor moves on (§8.5) -----------------------------------
+def test_another_main_petal_closes_the_ring(ringed: WheelWindow, qtbot: QtBot) -> None:
+    mime = mime_of(PNG)
+    open_ring(ringed, qtbot, mime)
+    send(ringed, "move", petal_pos(ringed, 2), mime)
+    assert not ringed.ring_open
+    assert ringed.size().width() == geo.WIN
+    assert ringed.hub_text() == "Op2"
+
+
+def test_the_hub_closes_the_ring(ringed: WheelWindow, qtbot: QtBot) -> None:
+    mime = mime_of(PNG)
+    open_ring(ringed, qtbot, mime)
+    send(ringed, "move", centre(ringed), mime)
+    assert not ringed.ring_open
+
+
+def test_the_gap_and_the_ring_keep_it_open(ringed: WheelWindow, qtbot: QtBot) -> None:
+    mime = mime_of(PNG)
+    open_ring(ringed, qtbot, mime)
+    gap = (geo.R_OUT + geo.RING_IN) / 2
+    send(ringed, "move", petal_pos(ringed, 7, gap), mime)
+    assert ringed.ring_open
+    send(ringed, "move", ring_pos(ringed, 1), mime)
+    assert ringed.ring_open
+    assert ringed.hub_text() == "Op8"

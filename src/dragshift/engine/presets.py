@@ -1,9 +1,10 @@
 """Size presets shared by every Compress tool (PRD FR-4.3, FR-4.4).
 
-``tools.<kind>.compress`` has an outer ring of presets: Email, WhatsApp, Discord, Small and
-Custom… All of them run the same worker function, which reads the preset from
-``params["preset"]`` (``params_for`` gives it from the ring Op's id; a drop on Compress itself
-runs Small). Custom… opens the compress dialog, which adds ``target_mb`` or ``quality``.
+``tools.<kind>.compress`` has an outer ring of presets: −10 %, −25 %, −50 %, −75 % and Custom…
+A preset makes each file at most that much smaller than it was, whatever its type. All of them
+run the same worker function, which reads the preset from ``params["preset"]`` (``params_for``
+gives it from the ring Op's id; a drop on Compress itself runs −50 %). Custom… opens the
+compress dialog, which adds ``reduce_pct``, ``target_mb`` or ``quality``.
 
 Sizes are counted as Windows Explorer shows them (1 MB = 1,048,576 bytes), so the size in a
 toast, in the note and in Explorer always agree.
@@ -20,7 +21,7 @@ from dragshift.engine.registry import Op, register
 KB = 1024
 MB = 1024 * KB
 RETRY_MARGIN = 0.97  # a second encode aims this much under the scaled size
-SMALL = "small"  # a drop on Compress itself
+DEFAULT = "50"  # a drop on Compress itself
 CUSTOM = "custom"
 
 
@@ -28,14 +29,11 @@ CUSTOM = "custom"
 class Preset:
     key: str
     label: str  # ring petal label, also the toast's summary
-    mb: float | None = None  # None: half the source size (Small), or the dialog's (Custom…)
+    pct: int | None = None  # how much smaller, in %; None: the dialog's (Custom…)
 
 
 RING = (
-    Preset("email", "Email 25 MB", 25),
-    Preset("whatsapp", "WhatsApp 16 MB", 16),
-    Preset("discord", "Discord 10 MB", 10),
-    Preset(SMALL, "Small 50 %"),
+    *(Preset(str(pct), f"−{pct} %", pct) for pct in (10, 25, 50, 75)),
     Preset(CUSTOM, "Custom…"),
 )
 _BY_KEY = {p.key: p for p in RING}
@@ -49,6 +47,8 @@ class Target:
     quality: int | None = None
     limit: int | None = None  # the size the user asked for, for the FR-4.4 note
     already_under: bool = False  # the source is under ``limit`` already
+    pct: int | None = None  # a percent target: how much smaller, for the FR-4.4 note
+    source: int = 0  # the source size, for a percent note
 
 
 def compress_op(kind: Kind) -> Callable[[Callable], Callable]:
@@ -77,29 +77,36 @@ def is_compress(op_id: str) -> bool:
 
 
 def params_for(op_id: str) -> dict:
-    """The params a preset ring Op needs: its preset (``tools.video.compress.discord``)."""
+    """The params a preset ring Op needs: its preset (``tools.video.compress.50``)."""
     head, _, key = op_id.rpartition(".")
     return {"preset": key} if head.endswith(".compress") and key in _BY_KEY else {}
 
 
 def target_for(params: dict, src_size: int) -> Target:
     """The target for one source of ``src_size`` bytes. Raises ValueError on a bad preset."""
-    key = params.get("preset") or SMALL
+    key = params.get("preset") or DEFAULT
     if key == CUSTOM:
         if params.get("target_mb") is not None:
             mb = float(params["target_mb"])
             if mb <= 0:
                 raise ValueError("the target size must be more than 0 MB")
             return _sized(int(mb * MB), src_size)
+        if params.get("reduce_pct") is not None:
+            return _smaller(int(params["reduce_pct"]), src_size)
         return Target(quality=min(100, max(1, int(params.get("quality", 75)))))
     preset = _BY_KEY.get(key)
-    if preset is None:
+    if preset is None or preset.pct is None:
         known = ", ".join(_BY_KEY)
         raise ValueError(f"no size preset {key!r} (one of: {known})")
-    if preset.mb is None:  # Small: half the source
-        half = max(1, src_size // 2)
-        return Target(size=half, limit=half)
-    return _sized(int(preset.mb * MB), src_size)
+    return _smaller(preset.pct, src_size)
+
+
+def _smaller(pct: int, src_size: int) -> Target:
+    """At most ``src_size`` less ``pct`` %."""
+    if not 0 < pct < 100:
+        raise ValueError("the reduction must be between 1 and 99 %")
+    limit = max(1, src_size * (100 - pct) // 100)
+    return Target(size=limit, limit=limit, pct=pct, source=src_size)
 
 
 def _sized(limit: int, src_size: int) -> Target:
@@ -142,6 +149,11 @@ def size_note(target: Target, out_size: int) -> str:
         return ""
     if target.already_under:
         return f"Already under {mb_text(target.limit)}"
+    if out_size > target.limit and target.pct is not None:
+        # Rounded towards 0: a near miss never reads as the target itself.
+        got = int((1 - out_size / target.source) * 100) if target.source else 0
+        sign = "−" if got >= 0 else "+"
+        return f"Couldn't reach −{target.pct} % — got {sign}{abs(got)} % ({mb_text(out_size)})"
     if out_size > target.limit:
         # One more place when one would round down to the limit: never "10 MB — got 10.0 MB".
         places = 2 if round(out_size / MB, 1) <= target.limit / MB else 1
