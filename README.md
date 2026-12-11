@@ -32,7 +32,7 @@ DragShift is a clean-room re-implementation. It copies no code or assets from Ta
 | You do this | You get |
 |---|---|
 | Drag a file and tap **Shift** | The **Convert** wheel: PNG, JPG, WEBP, PDF, DOCX, MP4, MP3, CSV, ZIP… |
-| Drag a file and tap **Ctrl** | The **Tools** wheel: compress with size presets, crop, add a background, resize, rotate… |
+| Drag a file and tap **Ctrl** | The **Tools** wheel: compress by a percentage, crop, add a background, resize, rotate… |
 | Drag a file and tap **Alt** | The **Actions** wheel: copy path, open a terminal here, copy or move to a pinned folder, zip… |
 | Tap **Shift** on an empty desktop | **Quick Launch**: up to 8 of your apps |
 | Tap **Ctrl** on an empty desktop | **Quick Launch**: up to 8 of your websites |
@@ -69,7 +69,7 @@ These are the petals each wheel offers. A target in the same format as the file 
 | **Video** | Compress, Mute, Extract audio, To GIF, Resize (720p, 1080p) |
 | **Audio** | Compress, Bitrate (96 to 320 kbps), Normalize |
 
-Hovering **Compress** opens a ring of size presets: **Email 25 MB**, **WhatsApp 16 MB**, **Discord 10 MB**, **Small** (half the size) and **Custom…**. DragShift encodes the file to fit under the size you picked, and tells you if it can't.
+Hovering **Compress** opens a ring of presets: **−10 %**, **−25 %**, **−50 %**, **−75 %** and **Custom…** (a percentage, a size in MB, or a quality). DragShift makes the file at least that much smaller, and tells you how close it got if it can't.
 
 **Crop** and **Add BG** open a small glass editor first. Crop has free and fixed ratios (1:1, 16:9, 9:16, 4:3, 3:4) and exact width and height fields. Add BG puts the image on a gradient, a solid colour or another picture, with sliders for padding, corner radius and shadow.
 
@@ -162,7 +162,7 @@ The same operations run without the wheel, which is handy for scripts:
 dragshift ops photo.png                          # list what the wheels would offer
 dragshift convert photo.png --to jpg             # writes photo.jpg next to it
 dragshift convert a.jpg b.jpg --to "merge to pdf"
-dragshift tool tools.video.compress clip.mp4 --preset discord
+dragshift tool tools.video.compress clip.mp4 --preset 50
 ```
 
 Output paths are printed one per line. The exit code is `0` on success, `1` if the operation failed, and `2` for bad usage.

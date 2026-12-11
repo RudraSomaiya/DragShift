@@ -1,4 +1,5 @@
-"""The Custom compress dialog (PRD §8.6, FR-4.3): a target MB or a quality, and an estimate."""
+"""The Custom compress dialog (PRD §8.6, FR-4.3): a percent, a target MB or a quality, and an
+estimate."""
 
 from pathlib import Path
 
@@ -16,10 +17,23 @@ def file_of(path: Path, size: int) -> Path:
     return path
 
 
+def test_percent_mode_is_the_default(qtbot: QtBot, tmp_path: Path) -> None:
+    dialog = CompressDialog([file_of(tmp_path / "a.mp4", 48 * MB)], THEME)
+    qtbot.addWidget(dialog)
+    assert dialog.params() == {"reduce_pct": 50}
+    assert dialog.estimate.text() == "Now 48 MB → at most 24 MB (−50 %)"
+    dialog.pct.setValue(30)
+    assert dialog.params() == {"reduce_pct": 30}
+    assert not dialog.target.isEnabled()
+    assert dialog.estimate.text() == "Now 48 MB → at most 33.6 MB (−30 %)"
+
+
 def test_target_size_mode(qtbot: QtBot, tmp_path: Path) -> None:
     dialog = CompressDialog([file_of(tmp_path / "a.mp4", 48 * MB)], THEME)
     qtbot.addWidget(dialog)
-    assert dialog.target.value() == 10.0  # Discord-sized by default
+    dialog.by_size.setChecked(True)
+    assert not dialog.pct.isEnabled()
+    assert dialog.target.value() == 10.0
     assert dialog.params() == {"target_mb": 10.0}
     assert dialog.estimate.text() == "Now 48 MB → at most 10 MB (−79%)"
 
@@ -45,6 +59,7 @@ def test_several_files_and_one_already_small(qtbot: QtBot, tmp_path: Path) -> No
     files = [file_of(tmp_path / f"{n}.jpg", 4 * MB) for n in "ab"]
     dialog = CompressDialog(files, THEME)
     qtbot.addWidget(dialog)
+    dialog.by_size.setChecked(True)
     dialog.target.setValue(1.0)
     assert dialog.estimate.text() == "Now 2 files, 8 MB → at most 1 MB each (−75%)"
     dialog.target.setValue(5.0)
@@ -57,5 +72,6 @@ def test_the_estimate_looks_at_each_file(qtbot: QtBot, tmp_path: Path) -> None:
     dialog = CompressDialog(files, THEME)
     qtbot.addWidget(dialog)
     assert dialog.target.value() == 10.0  # half the largest file, at most 10 MB
+    dialog.by_size.setChecked(True)
     dialog.target.setValue(20.0)
     assert dialog.estimate.text() == "Now 2 files, 31 MB → at most 20 MB each (−32%)"

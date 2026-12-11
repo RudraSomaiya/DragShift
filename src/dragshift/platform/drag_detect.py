@@ -62,6 +62,10 @@ class Win32Probe:
         hwnd = _user32.FindWindowW("SysDragImage", None)
         return bool(hwnd) and bool(_user32.IsWindowVisible(hwnd))
 
+    def is_down(self, vk: int) -> bool:
+        """The key is physically down right now."""
+        return bool(_user32.GetAsyncKeyState(vk) & KEY_DOWN_BIT)
+
     def held_modifier_vks(self) -> frozenset[int]:
         """Modifier keys physically down right now (for "already held before the drag")."""
         return frozenset(vk for vk in MODIFIER_VKS if _user32.GetAsyncKeyState(vk) & KEY_DOWN_BIT)

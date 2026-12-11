@@ -8,11 +8,12 @@ import pytest
 from PySide6.QtCore import QPoint, QRect
 from PySide6.QtGui import QColor, QImage
 from pytestqt.qtbot import QtBot
-from test_wheel_window import AT, PNG, mime_of, petal_pos, recorder, send
+from test_wheel_window import AT, PNG, mime_of, petal_pos, recorder, ring_pos, send
 
 from dragshift.config import Appearance
 from dragshift.platform import screen
 from dragshift.ui import glass
+from dragshift.ui.theme import SPIN_DEG, SWAP_SPIN_DEG
 from dragshift.ui.wheel import WheelWindow
 
 MOVING = Appearance(theme="dark", accent="#4C8DFF", reduced_motion="off")
@@ -109,6 +110,23 @@ def test_open_animates_then_settles(moving: WheelWindow, qtbot: QtBot) -> None:
     settle(moving, qtbot)
 
 
+def test_petals_arrive_spinning_and_slow_to_a_stop(moving: WheelWindow, qtbot: QtBot) -> None:
+    moving.open("convert", AT, [PNG])
+    first = moving.spin()
+    assert -SPIN_DEG <= first < -SPIN_DEG * 0.8  # already turning on the first frame
+    qtbot.wait(60)
+    later = moving.spin()
+    assert first < later < 0
+    settle(moving, qtbot)
+    assert moving.spin() == 0
+
+
+def test_reduced_motion_does_not_spin(wheel: WheelWindow, serve_ops: Callable[[Any], None]) -> None:
+    serve_ops(4)
+    wheel.open("convert", AT, [PNG])
+    assert wheel.spin() == 0
+
+
 def test_hover_transitions_in_and_settles(moving: WheelWindow, qtbot: QtBot) -> None:
     moving.open("convert", AT, [PNG])
     settle(moving, qtbot)
@@ -158,13 +176,25 @@ def test_reopening_while_fading_cancels_the_close(moving: WheelWindow, qtbot: Qt
     assert closed == []
 
 
-def test_swap_cross_fades(moving: WheelWindow, qtbot: QtBot) -> None:
+def test_swap_spins_the_new_petals_in(moving: WheelWindow, qtbot: QtBot) -> None:
     moving.open("convert", AT, [PNG])
     settle(moving, qtbot)
     moving.swap("tools")
     assert moving.animating
+    assert moving.spin() < -SWAP_SPIN_DEG * 0.8  # already turning
     assert not moving.grab().isNull()
     settle(moving, qtbot)
+    assert moving.spin() == 0
+
+
+def test_a_swap_while_opening_takes_over_the_spin(moving: WheelWindow, qtbot: QtBot) -> None:
+    moving.open("convert", AT, [PNG])
+    qtbot.wait(30)
+    moving.swap("tools")
+    assert -SWAP_SPIN_DEG <= moving.spin() < -SWAP_SPIN_DEG * 0.8
+    assert not moving.grab().isNull()
+    settle(moving, qtbot)
+    assert moving.spin() == 0
 
 
 def test_more_ring_expands(
@@ -204,3 +234,47 @@ def test_a_new_file_types_icon_loads_after_the_first_frame(
     wheel.repaint()
     qtbot.wait(20)
     assert len(loaded) == 1  # loaded once, then cached
+
+
+def test_the_ring_folds_away_then_takes_no_hover(
+    moving: WheelWindow,
+    serve_ops: Callable[[Any], None],
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(WheelWindow, "MORE_DELAY_MS", 10)
+    serve_ops(12)
+    moving.open("convert", AT, [PNG])
+    settle(moving, qtbot)
+    send(moving, "enter", petal_pos(moving, 7), mime_of(PNG))  # More…
+    qtbot.waitUntil(lambda: moving.ring_open, timeout=1000)
+    settle(moving, qtbot)
+    ring_probe = ring_pos(moving, 1)
+    send(moving, "move", petal_pos(moving, 2), mime_of(PNG))
+    assert moving.ring_open and moving.animating  # still folding
+    assert not moving.grab().isNull()
+    send(moving, "move", ring_probe, mime_of(PNG))
+    assert moving.hub_text() == ""  # a folding ring takes no hover
+    settle(moving, qtbot)
+    assert not moving.ring_open
+
+
+def test_back_on_the_parent_while_folding_opens_it_again(
+    moving: WheelWindow,
+    serve_ops: Callable[[Any], None],
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(WheelWindow, "MORE_DELAY_MS", 10)
+    serve_ops(12)
+    moving.open("convert", AT, [PNG])
+    settle(moving, qtbot)
+    send(moving, "enter", petal_pos(moving, 7), mime_of(PNG))
+    qtbot.waitUntil(lambda: moving.ring_open, timeout=1000)
+    settle(moving, qtbot)
+    send(moving, "move", petal_pos(moving, 2), mime_of(PNG))
+    send(moving, "move", petal_pos(moving, 7), mime_of(PNG))
+    settle(moving, qtbot)
+    qtbot.wait(50)
+    settle(moving, qtbot)
+    assert moving.ring_open

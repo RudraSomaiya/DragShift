@@ -57,6 +57,7 @@ class FakeProbe:
     sys_drag: bool = True
     held: frozenset[int] = frozenset()
     threshold: tuple[int, int] = (4, 4)
+    down: frozenset[int] | None = None  # keys physically down; None: every key the events say
 
     def drag_threshold(self) -> tuple[int, int]:
         return self.threshold
@@ -69,6 +70,9 @@ class FakeProbe:
 
     def held_modifier_vks(self) -> frozenset[int]:
         return self.held
+
+    def is_down(self, vk: int) -> bool:
+        return self.down is None or vk in self.down
 
 
 @dataclasses.dataclass
@@ -520,6 +524,39 @@ def test_a_modifier_pressed_while_another_key_is_held_is_not_a_tap(rig: Rig) -> 
     rig.send(InputKind.KEY_UP, vk=0x41, ms=200)
     rig.tap(LSHIFT, at_ms=300)  # with nothing else held it works again
     assert len(rig.launches) == 1
+
+
+LWIN = 0x5B
+
+
+def test_a_missed_key_up_of_the_tap_key_does_not_block_taps(rig: Rig) -> None:
+    """Shift went down and its key-up never reached the hooks (Win+L, a UAC prompt)."""
+    rig.send(InputKind.KEY_DOWN, vk=LSHIFT, ms=0)
+    rig.tap(LSHIFT, at_ms=5000)  # not an auto-repeat: far too late for one
+    assert len(rig.launches) == 1
+
+
+def test_a_missed_key_up_of_another_key_does_not_block_taps(rig: Rig) -> None:
+    rig.probe.down = frozenset()  # Win is not physically down any more
+    rig.send(InputKind.KEY_DOWN, vk=LWIN, ms=0)  # Win+L: its key-up happens on the lock screen
+    rig.tap(LSHIFT, at_ms=5000)
+    assert len(rig.launches) == 1
+
+
+def test_a_key_that_is_really_still_held_makes_a_chord(rig: Rig) -> None:
+    rig.probe.down = frozenset({0x41})  # A held a long time: it stopped auto-repeating
+    rig.send(InputKind.KEY_DOWN, vk=0x41, ms=0)
+    rig.tap(LSHIFT, at_ms=5000)
+    assert rig.launches == []
+
+
+def test_a_missed_shift_up_does_not_stop_the_drag_wheel(rig: Rig) -> None:
+    rig.probe.down = frozenset()
+    rig.send(InputKind.KEY_DOWN, vk=LSHIFT, ms=0)  # its key-up was missed
+    rig.send(InputKind.LBUTTON_DOWN, 100, 100, ms=5000)
+    rig.drag()
+    rig.send(InputKind.KEY_DOWN, vk=LSHIFT, ms=5100)
+    assert rig.gc.state is State.WHEEL_OPEN
 
 
 def test_modifiers_during_a_drag_are_never_taps(rig: Rig) -> None:

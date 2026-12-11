@@ -25,7 +25,7 @@ from dragshift.ui import job_toasts
 
 FF = imageio_ffmpeg.get_ffmpeg_exe()
 KINDS = ("image", "pdf", "video", "audio")
-RING = ["Email 25 MB", "WhatsApp 16 MB", "Discord 10 MB", "Small 50 %", "Custom…"]
+RING = ["−10 %", "−25 %", "−50 %", "−75 %", "Custom…"]
 
 
 # --- helpers ---------------------------------------------------------------------------------
@@ -108,17 +108,20 @@ def copy(src: Path, folder: Path) -> Path:
 
 
 # --- presets (pure) --------------------------------------------------------------------------
-def test_each_preset_gives_its_size() -> None:
+def test_each_preset_takes_its_percent_off() -> None:
     big = 100 * MB
-    assert target_for({"preset": "email"}, big) == Target(size=25 * MB, limit=25 * MB)
-    assert target_for({"preset": "whatsapp"}, big).size == 16 * MB
-    assert target_for({"preset": "discord"}, big).size == 10 * MB
-    assert target_for({"preset": "small"}, big) == Target(size=50 * MB, limit=50 * MB)
-    assert target_for({}, big).size == 50 * MB  # a drop on Compress itself runs Small
+    assert target_for({"preset": "10"}, big).size == 90 * MB
+    assert target_for({"preset": "25"}, big).size == 75 * MB
+    assert target_for({"preset": "50"}, big) == Target(
+        size=50 * MB, limit=50 * MB, pct=50, source=big
+    )
+    assert target_for({"preset": "75"}, big).size == 25 * MB
+    assert target_for({}, big).size == 50 * MB  # a drop on Compress itself runs −50 %
+    assert target_for({"preset": "75"}, 1).size == 1  # never asks for 0 bytes
 
 
 def test_a_file_under_the_limit_is_not_made_larger() -> None:
-    goal = target_for({"preset": "discord"}, 3 * MB)
+    goal = target_for({"preset": "custom", "target_mb": 10}, 3 * MB)
     assert goal == Target(size=3 * MB, limit=10 * MB, already_under=True)
     assert size_note(goal, 2 * MB) == "Already under 10 MB"
 
@@ -132,8 +135,15 @@ def test_custom_takes_a_size_or_a_quality() -> None:
         target_for({"preset": "custom", "target_mb": 0}, MB)
 
 
+def test_custom_takes_a_percent() -> None:
+    assert target_for({"preset": "custom", "reduce_pct": 30, "quality": 80}, 10 * MB).size == 7 * MB
+    for bad in (0, 100):
+        with pytest.raises(ValueError, match="between 1 and 99"):
+            target_for({"preset": "custom", "reduce_pct": bad}, MB)
+
+
 def test_an_unknown_preset_fails_with_the_known_ones() -> None:
-    with pytest.raises(ValueError, match="email, whatsapp, discord, small, custom"):
+    with pytest.raises(ValueError, match="10, 25, 50, 75, custom"):
         target_for({"preset": "tiktok"}, MB)
 
 
@@ -145,7 +155,7 @@ def test_a_missed_target_is_retried_scaled_by_the_overshoot() -> None:
 
 
 def test_the_fr_4_4_note() -> None:
-    goal = target_for({"preset": "discord"}, 200 * MB)
+    goal = target_for({"preset": "custom", "target_mb": 10}, 200 * MB)
     assert size_note(goal, int(14.2 * MB)) == "Couldn't reach 10 MB — got 14.2 MB"
     assert size_note(goal, int(10.02 * MB)) == "Couldn't reach 10 MB — got 10.02 MB"
     assert size_note(goal, 9 * MB) == ""
@@ -153,6 +163,14 @@ def test_the_fr_4_4_note() -> None:
     assert mb_text(int(2.5 * MB)) == "2.5 MB"
     assert mb_text(640 * 1024) == "640 KB"
     assert mb_text(12) == "12 B"
+
+
+def test_a_missed_percent_reads_in_percent() -> None:
+    goal = target_for({"preset": "75"}, 20 * MB)
+    assert size_note(goal, int(9.6 * MB)) == "Couldn't reach −75 % — got −52 % (9.6 MB)"
+    assert size_note(goal, int(5.1 * MB)) == "Couldn't reach −75 % — got −74 % (5.1 MB)"
+    assert size_note(goal, 21 * MB) == "Couldn't reach −75 % — got +5 % (21 MB)"
+    assert size_note(goal, 5 * MB) == ""
 
 
 def test_sizes_are_counted_the_way_explorer_and_the_toast_count_them() -> None:
@@ -163,7 +181,7 @@ def test_sizes_are_counted_the_way_explorer_and_the_toast_count_them() -> None:
 
 
 def test_ring_ops_carry_their_preset() -> None:
-    assert presets.params_for("tools.video.compress.discord") == {"preset": "discord"}
+    assert presets.params_for("tools.video.compress.25") == {"preset": "25"}
     assert presets.params_for("tools.video.compress") == {}
     assert presets.params_for("actions.copy_to.1") == {}
     assert presets.is_compress("tools.pdf.compress")
@@ -187,9 +205,9 @@ def test_every_kind_has_compress_with_the_preset_ring(name: str, kind: str) -> N
 
 
 # --- image -----------------------------------------------------------------------------------
-def test_jpeg_small_halves_it_and_keeps_the_format(tmp_path: Path) -> None:
+def test_jpeg_minus_50_halves_it_and_keeps_the_format(tmp_path: Path) -> None:
     src = noise(tmp_path / "photo.jpeg", quality=95)
-    out, notes = compressed("image", src, {"preset": "small"})
+    out, notes = compressed("image", src, {"preset": "50"})
     assert out.name == "photo Compressed.jpeg"
     assert out.stat().st_size <= src.stat().st_size // 2
     assert notes == []
@@ -220,7 +238,7 @@ def test_an_unreachable_target_writes_the_smallest_and_says_so(tmp_path: Path) -
 def test_png_stays_png_with_fewer_colours_and_its_transparency(tmp_path: Path) -> None:
     src = tmp_path / "shot.png"
     Image.radial_gradient("L").resize((600, 600)).convert("RGBA").save(src)
-    out, _ = compressed("image", src, {"preset": "small"})
+    out, _ = compressed("image", src, {"preset": "50"})
     assert out.suffix == ".png"
     assert out.stat().st_size <= src.stat().st_size // 2
     with Image.open(out) as im:
@@ -242,7 +260,7 @@ def test_png_becomes_webp_only_when_allowed_and_needed(tmp_path: Path) -> None:
         assert im.format == "WEBP"
     smooth = tmp_path / "gradient.png"
     Image.radial_gradient("L").resize((600, 400)).convert("RGB").save(smooth)
-    out, _ = compressed("image", smooth, {"preset": "small", "allow_format_change": True})
+    out, _ = compressed("image", smooth, {"preset": "50", "allow_format_change": True})
     assert out.suffix == ".png"  # 256 colours halve it: a PNG that fits stays PNG
 
 
@@ -262,7 +280,7 @@ def test_orientation_is_applied_and_exif_and_profile_kept(tmp_path: Path) -> Non
     Image.effect_noise((300, 200), 90).convert("RGB").save(
         src, quality=95, exif=exif, icc_profile=srgb
     )
-    out, _ = compressed("image", src, {"preset": "small"})
+    out, _ = compressed("image", src, {"preset": "50"})
     with Image.open(out) as im:
         assert im.size == (200, 300)  # upright
         assert im.getexif().get(0x0112) is None  # so viewers do not turn it again
@@ -277,7 +295,7 @@ def test_a_camera_mpo_jpeg_is_compressed_as_its_photo(tmp_path: Path) -> None:
     photo.save(src, format="MPO", quality=95, save_all=True, append_images=[photo.resize((80, 60))])
     with Image.open(src) as im:
         assert (im.format, im.n_frames) == ("MPO", 2)
-    out, _ = compressed("image", src, {"preset": "small"})
+    out, _ = compressed("image", src, {"preset": "50"})
     with Image.open(out) as im:
         assert (im.format, im.size) == ("JPEG", (800, 600))
 
@@ -286,7 +304,7 @@ def test_a_camera_mpo_jpeg_is_compressed_as_its_photo(tmp_path: Path) -> None:
 def test_formats_compress_cannot_keep_fail_clearly(tmp_path: Path, name: str) -> None:
     src = tmp_path / name
     Image.new("RGB", (32, 32), "red").save(src)
-    result = run("image", src, {"preset": "small"})
+    result = run("image", src, {"preset": "50"})
     assert not result["ok"]
     assert "not compressed" in result["message"]
     assert result["outputs"] == []
@@ -297,7 +315,7 @@ def test_animated_webp_is_refused(tmp_path: Path) -> None:
     src = tmp_path / "anim.webp"
     frames = [Image.new("RGB", (32, 32), c) for c in ("red", "blue")]
     frames[0].save(src, save_all=True, append_images=frames[1:])
-    result = run("image", src, {"preset": "small"})
+    result = run("image", src, {"preset": "50"})
     assert "animated" in result["message"]
 
 
@@ -308,9 +326,11 @@ def heavy_pdf(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return make_pdf(d / "scan.pdf", noise(d / "page.png", (1600, 2000)))
 
 
-def test_pdf_small_downsamples_images_and_keeps_the_text(heavy_pdf: Path, tmp_path: Path) -> None:
+def test_pdf_minus_50_downsamples_images_and_keeps_the_text(
+    heavy_pdf: Path, tmp_path: Path
+) -> None:
     src = copy(heavy_pdf, tmp_path)
-    out, notes = compressed("pdf", src, {"preset": "small"})
+    out, notes = compressed("pdf", src, {"preset": "50"})
     assert out.name == "scan Compressed.pdf"
     assert out.stat().st_size <= src.stat().st_size // 2
     assert notes == []
@@ -340,7 +360,7 @@ def test_a_text_only_pdf_already_under_the_limit(tmp_path: Path) -> None:
     doc.new_page().insert_text((72, 72), "Short memo")
     doc.save(src)
     doc.close()
-    out, notes = compressed("pdf", src, {"preset": "email"})
+    out, notes = compressed("pdf", src, {"preset": "custom", "target_mb": 25})
     assert notes == ["Already under 25 MB"]
     with pymupdf.open(out) as doc:
         assert "Short memo" in doc[0].get_text()
@@ -352,7 +372,7 @@ def info(duration: float | None = 60.0, audio: str | None = "aac", height: int =
 
 
 def test_the_bitrate_comes_from_the_size_and_duration() -> None:
-    plan = video.plan_for(info(60), Target(size=10 * MB))  # Discord, one minute
+    plan = video.plan_for(info(60), Target(size=10 * MB))  # 10 MB, one minute
     # 10 MB * 8 / 60 s = 1398 kb/s, 95 % of it for the streams, 128 for the sound.
     assert (plan.video_kbps, plan.audio_kbps, plan.crf) == (1200, 128, None)
     assert plan.max_side == 720
@@ -410,7 +430,7 @@ def test_a_portrait_phone_video_is_capped_on_its_short_side(
 
 def test_video_without_sound(media: dict[str, Path], tmp_path: Path) -> None:
     src = copy(media["silent"], tmp_path)
-    out, _ = compressed("video", src, {"preset": "small"})
+    out, _ = compressed("video", src, {"preset": "50"})
     assert out.name == "silent Compressed.mp4"
     assert ffmpeg.probe(out).audio is None
 
@@ -426,7 +446,7 @@ def test_video_that_cannot_fit_says_how_close_it_got(
 
 def test_an_audio_file_is_not_a_video(media: dict[str, Path], tmp_path: Path) -> None:
     src = copy(media["wav"], tmp_path)
-    result = run("video", src, {"preset": "small"})
+    result = run("video", src, {"preset": "50"})
     assert result["message"] == "ValueError: this file has no video track"
 
 
@@ -447,9 +467,9 @@ def test_audio_format_follows_the_source() -> None:
 
 
 @pytest.mark.parametrize(("name", "ext", "codec"), [("wav", "mp3", "mp3"), ("m4a", "m4a", "aac")])
-def test_audio_small(media: dict[str, Path], tmp_path: Path, name: str, ext: str, codec: str):
+def test_audio_minus_50(media: dict[str, Path], tmp_path: Path, name: str, ext: str, codec: str):
     src = copy(media[name], tmp_path)
-    out, notes = compressed("audio", src, {"preset": "small"})
+    out, notes = compressed("audio", src, {"preset": "50"})
     assert out.name == f"tone Compressed.{ext}"
     assert out.stat().st_size <= src.stat().st_size // 2
     assert notes == []
@@ -479,7 +499,7 @@ class CancelPartWay(JobContext):
 
 def test_cancel_kills_the_encode_and_leaves_nothing(media: dict[str, Path], tmp_path: Path):
     src = copy(media["clip"], tmp_path)
-    result = run("video", src, {"preset": "small"}, CancelPartWay())
+    result = run("video", src, {"preset": "50"}, CancelPartWay())
     assert result.get("cancelled")
     assert [p.name for p in tmp_path.iterdir()] == ["clip.mp4"]
 
@@ -494,10 +514,10 @@ def jm(qtbot) -> Iterator[JobManager]:
 def test_the_note_reaches_a_successful_job_result(
     qtbot, jm: JobManager, media: dict[str, Path], tmp_path: Path
 ) -> None:
-    """S4 at test scale: drop on Discord, get a result that is ok and says what happened."""
+    """S4 at test scale: a size target, and a result that is ok and says what happened."""
     src = copy(media["wav"], tmp_path)
     with qtbot.waitSignal(jm.finished, timeout=60_000) as blocker:
-        jm.submit("tools.audio.compress.discord", [src], {"preset": "discord"})
+        jm.submit("tools.audio.compress.custom", [src], {"preset": "custom", "target_mb": 10})
     result = blocker.args[1]
     assert result.ok
     assert result.message == "Already under 10 MB"
@@ -508,5 +528,5 @@ def test_the_cli_runs_a_preset_op(media: dict[str, Path], tmp_path: Path, capsys
     from dragshift.__main__ import main
 
     src = copy(media["wav"], tmp_path)
-    assert main(["tool", "tools.audio.compress.small", str(src)]) == 0
+    assert main(["tool", "tools.audio.compress.50", str(src)]) == 0
     assert capsys.readouterr().out.strip().endswith("tone Compressed.mp3")
