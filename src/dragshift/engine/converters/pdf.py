@@ -3,7 +3,16 @@
 Targets in default petal order: DOCX PNG JPG TXT MD PPTX. PNG and JPG render every page at the
 Settings > Output DPI (``params["dpi"]``). A one-page PDF gives ``<stem>.png`` next to the source;
 more pages go into a new ``<stem> pages`` folder as ``<stem> 001.png``, … (FR-5.1). PPTX holds
-one page image per slide. No OCR: a scanned page gives no text.
+one page image per slide.
+
+TXT and MD read the text layer. A page without one (a scan, or "Microsoft Print to PDF" output,
+which draws every letter as a shape) is read with OCR when Tesseract is installed: the page is
+rendered at ``OCR_DPI`` and ``tesseract.exe`` turns it into plain text, paragraphs split by a
+blank line. Not PyMuPDF's built-in Tesseract, which skips text inside boxed table rows, and not
+pymupdf4llm over an OCR text layer, which repeats words and takes drawn letters for strikeout.
+An OCRed page keeps its words and reading order but not its headings or table grid. Without
+Tesseract such pages are left out with a note, and a PDF with no text at all fails rather than
+giving an empty file.
 
 PyMuPDF, pdf2docx, pymupdf4llm and python-pptx are imported inside the functions: the UI process
 imports this module to register Ops (CONTRIBUTING.md rule 2).
@@ -11,9 +20,13 @@ imports this module to register Ops (CONTRIBUTING.md rule 2).
 
 import io
 import logging
+import os
+import shutil
+import subprocess
 import warnings
 from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -34,6 +47,13 @@ PPTX_MAX_DPI = 150  # slide images: sharp on screen without a deck of hundreds o
 MAX_SIDE = 16384  # rendered pages never get larger than this, so a poster cannot exhaust memory
 PPTX_MIN_SIDE, PPTX_MAX_SIDE = 914400, 51206400  # PowerPoint's slide size limits: 1 in to 56 in
 EMU_PER_PT = 12700
+OCR_DPI = 300  # Tesseract reads body text best at about 300 DPI
+OCR_LANGUAGE = "eng"  # used when installed, else every language Tesseract has
+OCR_TIMEOUT_S = 120  # per page
+NO_TEXT = (
+    "this PDF has no text layer (its pages are pictures or drawn shapes). "
+    "Install Tesseract OCR to read it"
+)
 
 
 class Cancelled(Exception):
@@ -80,6 +100,83 @@ def _render(page: "Page", dpi: int) -> "Pixmap":
     longest_pt = max(page.rect.width, page.rect.height)
     dpi = min(dpi, int(MAX_SIDE * 72 / longest_pt))  # PyMuPDF takes whole DPI only
     return page.get_pixmap(dpi=dpi, alpha=False)
+
+
+# --- OCR -------------------------------------------------------------------------------------
+@cache
+def tesseract_exe() -> str | None:
+    """An installed ``tesseract.exe``: on PATH, else in the installer's default folder."""
+    if exe := shutil.which("tesseract"):
+        return exe
+    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
+        if base and (exe := Path(base, "Tesseract-OCR", "tesseract.exe")).is_file():
+            return str(exe)
+    return None
+
+
+def _languages(exe: str) -> str:
+    """OCR_LANGUAGE if Tesseract has it, else every language it has (``eng+deu``)."""
+    folder = Path(os.environ.get("TESSDATA_PREFIX") or Path(exe).with_name("tessdata"))
+    names = sorted(p.stem for p in folder.glob("*.traineddata") if p.stem != "osd")
+    return OCR_LANGUAGE if OCR_LANGUAGE in names or not names else "+".join(names)
+
+
+def _has_text(page: "Page") -> bool:
+    return bool(page.get_text().strip())
+
+
+def _has_ink(page: "Page") -> bool:
+    """Anything drawn on the page: a page without text or ink is blank, not unreadable."""
+    return bool(page.get_images() or page.get_cdrawings())
+
+
+def _ocr(page: "Page") -> str:
+    """The words on ``page``, read by tesseract.exe from a picture of it (stdin to stdout)."""
+    exe = tesseract_exe()
+    png = _render(page, OCR_DPI).tobytes("png")
+    done = subprocess.run(
+        [exe, "stdin", "stdout", "-l", _languages(exe)],
+        input=png,
+        check=False,  # the exit code is checked below, with Tesseract's own message
+        capture_output=True,
+        timeout=OCR_TIMEOUT_S,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    if done.returncode != 0:
+        error = done.stderr.decode("utf-8", "replace").strip().splitlines()
+        raise RuntimeError(f"Tesseract failed: {error[-1] if error else done.returncode}")
+    text = done.stdout.decode("utf-8", "replace").replace("\f", "")
+    return "\n".join(line.rstrip() for line in text.strip().splitlines()) + "\n"
+
+
+class _Reader:
+    """Reads each page's text layer, or OCRs it when it has none, and says what it did."""
+
+    def __init__(self) -> None:
+        self.ocr = self.skipped = self.pages = self.read = 0
+
+    def page(self, doc: "Document", i: int) -> str | None:
+        """The OCR text of page ``i``, or None to read the page's own text layer."""
+        self.pages += 1
+        if _has_text(doc[i]):
+            self.read += 1
+            return None
+        if not _has_ink(doc[i]):
+            return None  # blank: nothing to read
+        if tesseract_exe() is None:
+            self.skipped += 1
+            return None
+        self.ocr += 1
+        return _ocr(doc[i])
+
+    def finish(self, ctx: "JobContext") -> None:
+        if self.skipped and not self.read:
+            raise ValueError(NO_TEXT)  # better than an empty file that looks like success
+        if self.skipped:
+            ctx.note(f"{self.skipped} of {self.pages} pages have no text layer; install "
+                     "Tesseract OCR to read them")  # fmt: skip
+        if self.ocr:
+            ctx.note(f"Read {self.ocr} of {self.pages} pages with OCR; check the text")
 
 
 # --- writing ---------------------------------------------------------------------------------
@@ -171,11 +268,17 @@ def to_jpg(paths: list[Path], params: dict, ctx: "JobContext") -> list[Path]:
 
 @op(id="convert.pdf.txt", wheel="convert", label="TXT", kinds=PDF)
 def to_txt(paths: list[Path], params: dict, ctx: "JobContext") -> list[Path]:
-    """The text layer, pages separated by a form feed (``\\f``)."""
+    """The text layer, pages separated by a form feed (``\\f``); OCR for pages without one."""
     outputs = []
     for src in paths:
+        reader = _Reader()
+        texts = []
         with open_pdf(src) as doc:
-            text = "\f".join(doc[i].get_text() for i in _pages(doc, ctx))
+            for i in _pages(doc, ctx):
+                ocr = reader.page(doc, i)
+                texts.append(doc[i].get_text() if ocr is None else ocr)
+        reader.finish(ctx)
+        text = "\f".join(texts)
         dst = ctx.output_path(src, ext="txt")
         _write_text(dst, text)
         outputs.append(dst)
@@ -184,15 +287,23 @@ def to_txt(paths: list[Path], params: dict, ctx: "JobContext") -> list[Path]:
 
 @op(id="convert.pdf.md", wheel="convert", label="MD", kinds=PDF)
 def to_md(paths: list[Path], params: dict, ctx: "JobContext") -> list[Path]:
-    """pymupdf4llm, one page per call so each page reports progress and can be cancelled."""
+    """pymupdf4llm, one page per call so each page reports progress and can be cancelled. A page
+    without a text layer gives its OCR text instead; pymupdf4llm's own OCR stays off."""
     import pymupdf4llm
 
     outputs = []
     for src in paths:
+        reader = _Reader()
+        parts = []
         with open_pdf(src) as doc:
-            text = "\n".join(
-                pymupdf4llm.to_markdown(doc, pages=[i], use_ocr=False) for i in _pages(doc, ctx)
-            )
+            for i in _pages(doc, ctx):
+                ocr = reader.page(doc, i)
+                if ocr is None:
+                    parts.append(pymupdf4llm.to_markdown(doc, pages=[i], use_ocr=False))
+                else:
+                    parts.append(ocr)
+        reader.finish(ctx)
+        text = "\n".join(parts)
         dst = ctx.output_path(src, ext="md")
         _write_text(dst, text)
         outputs.append(dst)
