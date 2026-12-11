@@ -317,3 +317,100 @@ def test_converts_in_a_worker_process(qtbot, jm: JobManager, tmp_path: Path, ext
     result = blocker.args[1]
     assert result.ok, result.message
     assert result.outputs and all(p.exists() and p.suffix == f".{ext}" for p in result.outputs)
+
+
+# --- pages without a text layer: OCR -------------------------------------------------------
+OUTLINED = "Invoice portal comparison"
+needs_tesseract = pytest.mark.skipif(pdf.tesseract_exe() is None, reason="Tesseract not installed")
+
+
+def outlined_page(doc: pymupdf.Document, words: str = OUTLINED) -> None:
+    """A page like "Microsoft Print to PDF" makes: every letter is a drawn shape, no text."""
+    text = pymupdf.open()
+    text.new_page(width=A4[0], height=A4[1]).insert_text((72, 120), words, fontsize=26)
+    svg = text[0].get_svg_image(text_as_path=True)
+    doc.insert_pdf(pymupdf.open("pdf", pymupdf.open("svg", svg.encode()).convert_to_pdf()))
+
+
+def make_outlined_pdf(path: Path, *, text_page_first: bool = False) -> Path:
+    doc = pymupdf.open()
+    if text_page_first:
+        doc.new_page(width=A4[0], height=A4[1]).insert_text((72, 72), "Real text page.")
+    outlined_page(doc)
+    doc.save(path)
+    return path
+
+
+def test_outlined_fixture_has_no_text_layer(tmp_path: Path) -> None:
+    with pymupdf.open(make_outlined_pdf(tmp_path / "doc.pdf")) as doc:
+        assert doc[0].get_text().strip() == "" and doc[0].get_cdrawings()
+
+
+@needs_tesseract
+@pytest.mark.parametrize("func", ["to_md", "to_txt"])
+def test_a_page_without_a_text_layer_is_read_with_ocr(tmp_path: Path, func: str) -> None:
+    result = run(func, make_outlined_pdf(tmp_path / "doc.pdf"))
+    assert result["ok"], result["message"]
+    (out,) = result["outputs"]
+    text = out.read_text(encoding="utf-8")
+    assert OUTLINED in text
+    assert "~~" not in text  # drawn letters are not taken for strikeout
+    assert result["notes"] == ["Read 1 of 1 pages with OCR; check the text"]
+
+
+@needs_tesseract
+def test_only_pages_without_text_are_ocred(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+    real = pdf._ocr
+    monkeypatch.setattr(pdf, "_ocr", lambda page: calls.append(page.number) or real(page))
+    (out,) = converted("to_txt", make_outlined_pdf(tmp_path / "doc.pdf", text_page_first=True))
+    first, second = out.read_text(encoding="utf-8").split("\f")
+    assert "Real text page." in first and OUTLINED in second
+    assert calls == [1]
+
+
+@pytest.mark.parametrize("func", ["to_md", "to_txt"])
+def test_without_tesseract_a_pdf_with_no_text_fails_instead_of_writing_an_empty_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, func: str
+) -> None:
+    monkeypatch.setattr(pdf, "tesseract_exe", lambda: None)
+    result = run(func, make_outlined_pdf(tmp_path / "doc.pdf"))
+    assert result["message"] == f"ValueError: {pdf.NO_TEXT}"
+    assert tree(tmp_path) == ["doc.pdf"]
+
+
+def test_without_tesseract_pages_with_text_still_convert_with_a_note(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pdf, "tesseract_exe", lambda: None)
+    result = run("to_md", make_outlined_pdf(tmp_path / "doc.pdf", text_page_first=True))
+    assert result["ok"], result["message"]
+    assert "Real text page." in result["outputs"][0].read_text(encoding="utf-8")
+    assert result["notes"] == [
+        "1 of 2 pages have no text layer; install Tesseract OCR to read them"
+    ]
+
+
+def test_blank_pages_are_not_ocred(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_ocr(_page: object) -> str:
+        raise AssertionError("a blank page was sent to OCR")
+
+    monkeypatch.setattr(pdf, "_ocr", no_ocr)
+    doc = pymupdf.open()
+    doc.new_page()
+    doc.save(tmp_path / "blank.pdf")
+    result = run("to_txt", tmp_path / "blank.pdf")
+    assert result["ok"], result["message"]
+    assert "notes" not in result
+
+
+@needs_tesseract
+def test_a_failing_tesseract_fails_the_job_cleanly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pdf, "OCR_LANGUAGE", "xx-missing")
+    monkeypatch.setattr(pdf, "_languages", lambda _exe: "xx-missing")
+    result = run("to_md", make_outlined_pdf(tmp_path / "doc.pdf"))
+    assert not result["ok"]
+    assert result["message"].startswith("RuntimeError: Tesseract failed")
+    assert tree(tmp_path) == ["doc.pdf"]
