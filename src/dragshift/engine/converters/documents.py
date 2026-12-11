@@ -12,8 +12,13 @@ ODT RTF, minus the source's own format. PDF output needs Office or LibreOffice (
   the network, and pandoc puts the image's alt text in its place.
 - Images inside a DOCX, ODT, EPUB or RTF source go to a ``<stem> media`` folder next to an MD or
   HTML output, which links to them. Markdown and HTML sources keep their own image links.
+- Markdown → PDF needs no office suite: pandoc writes HTML, which PyMuPDF's Story lays out on A4
+  pages with ``MD_PDF_CSS``. Links stay clickable, local images are read from the source's
+  folder, and an image MuPDF cannot load (remote, missing) prints as ``[image]``: MuPDF has no
+  network access, so this stays offline too.
 
-Worker-only: nothing here imports pypandoc; the UI process imports this module to register Ops.
+Worker-only: nothing here imports pypandoc or PyMuPDF; the UI process imports this module to
+register Ops.
 """
 
 import codecs
@@ -21,6 +26,7 @@ import importlib.util
 import os
 import shutil
 import subprocess
+import tempfile
 import threading
 from collections import deque
 from functools import cache
@@ -58,10 +64,26 @@ _CONTAINERS = {"docx", "odt", "epub", "rtf"}  # sources that carry their images 
 _NO_NETWORK = "http://0.0.0.0:9"
 _PROXY_VARS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
 MAX_ERROR = 300  # characters of pandoc's error output kept for the toast
+PAGE = "a4"  # PyMuPDF paper size of Markdown → PDF pages
+MARGIN_PT = 56  # 2 cm
+MD_PDF_CSS = """
+body { font-family: sans-serif; font-size: 11pt; line-height: 1.4; }
+h1 { font-size: 20pt; } h2 { font-size: 16pt; } h3 { font-size: 13pt; }
+code, pre { font-family: monospace; font-size: 9pt; }
+pre { background-color: #f4f4f4; padding: 6pt; white-space: pre-wrap; }
+blockquote { color: #555; border-left: 3px solid #ccc; padding-left: 8pt; margin-left: 0; }
+table { border-collapse: collapse; }
+th, td { border: 1px solid #bbb; padding: 3pt 6pt; }
+img { max-width: 100%; }
+"""
 
 
 class PandocError(RuntimeError):
     """pandoc failed; the message is its error output."""
+
+
+class _Cancelled(Exception):
+    """Raised from the page layout callback to stop a cancelled Markdown → PDF job."""
 
 
 # --- running pandoc --------------------------------------------------------------------------
@@ -208,6 +230,40 @@ def _convert_one(src: Path, ctx: "JobContext", ext: str) -> list[Path]:
     return [dst, *extracted]
 
 
+def _md_to_pdf(src: Path, ctx: "JobContext") -> list[Path]:
+    """pandoc → HTML5 fragment → PyMuPDF Story, one A4 page after another."""
+    import pymupdf
+
+    ctx.progress(0.0, "Reading Markdown")
+    with tempfile.TemporaryDirectory(prefix="dragshift-", ignore_cleanup_errors=True) as tmp:
+        html = Path(tmp, "page.html")
+        args = ["-f", _READERS["md"], "-t", "html5", "--wrap=none", "-o", str(html), str(src)]
+        if not run(args, ctx, cwd=src.parent):
+            return []
+        text = html.read_text(encoding="utf-8")
+    page = pymupdf.paper_rect(PAGE)
+    body = page + (MARGIN_PT, MARGIN_PT, -MARGIN_PT, -MARGIN_PT)
+
+    def next_page(n: int, _filled: object) -> tuple:
+        if ctx.cancelled():
+            raise _Cancelled
+        ctx.progress(0.5, f"Page {n + 1}")
+        return page, body, None
+
+    story = pymupdf.Story(html=text, user_css=MD_PDF_CSS, archive=str(src.parent))
+    try:
+        doc = story.write_with_links(next_page)  # write() would drop the links
+    except _Cancelled:
+        return []
+    try:
+        doc.set_metadata({"title": src.stem, "creator": "DragShift"})
+        dst = ctx.output_path(src, ext="pdf")
+        doc.save(str(dst), garbage=3, deflate=True)
+    finally:
+        doc.close()
+    return [dst]
+
+
 def _convert(paths: list[Path], ctx: "JobContext", ext: str) -> list[Path]:
     outputs = []
     for src in paths:
@@ -228,6 +284,19 @@ def to_docx(paths: list[Path], params: dict, ctx: "JobContext") -> list[Path]:
 @op(id="convert.document.md", wheel="convert", label="MD", kinds=DOCUMENT, hide_if_same_ext="md")
 def to_md(paths: list[Path], params: dict, ctx: "JobContext") -> list[Path]:
     return _convert(paths, ctx, "md")
+
+
+# For Markdown the MD petal is hidden, so this PDF petal comes second, as §6.1 orders it.
+@op(id="convert.markdown.pdf", wheel="convert", label="PDF", kinds=DOCUMENT,
+    only_exts=frozenset({"md"}))  # fmt: skip
+def md_to_pdf(paths: list[Path], params: dict, ctx: "JobContext") -> list[Path]:
+    outputs = []
+    for src in paths:
+        done = _md_to_pdf(src, ctx)
+        if not done:
+            return []
+        outputs += done
+    return outputs
 
 
 @op(id="convert.document.txt", wheel="convert", label="TXT", kinds=DOCUMENT,
