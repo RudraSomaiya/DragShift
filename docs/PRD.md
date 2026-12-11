@@ -293,7 +293,7 @@ The desktop behind a wheel is effectively static while the wheel is open, so we 
 ### 8.5 Motion
 | Event | Animation |
 |---|---|
-| Wheel open | scale 0.85 → 1.0 and opacity 0 → 1, **140 ms** `OutBack(1.2)`; petals fade in staggered by 12 ms |
+| Wheel open | scale 0.85 → 1.0 and opacity 0 → 1, **140 ms** `OutBack(1.2)`; petals fade in staggered by 12 ms and arrive already turning: −80° → 0°, 480 ms `OutQuint` (glass and hub stay still) |
 | Wheel close | opacity → 0, 90 ms `InCubic` |
 | Wheel swap (FR-1.6) | 120 ms cross-fade |
 | More… ring | radial expand 160 ms `OutCubic` |

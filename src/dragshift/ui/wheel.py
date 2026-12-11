@@ -58,6 +58,8 @@ from dragshift.ui.theme import (
     OPEN_SCALE_FROM,
     PETAL_STAGGER_MS,
     RING_MS,
+    SPIN_DEG,
+    SPIN_MS,
     SWAP_MS,
     Theme,
     label_font,
@@ -86,6 +88,7 @@ def _curve(kind: QEasingCurve.Type, overshoot: float | None = None) -> QEasingCu
 _OUT_BACK = _curve(QEasingCurve.Type.OutBack, OPEN_OVERSHOOT)  # §8.5 open
 _IN_CUBIC = _curve(QEasingCurve.Type.InCubic)  # §8.5 close
 _OUT_CUBIC = _curve(QEasingCurve.Type.OutCubic)  # §8.5 More… ring
+_OUT_QUINT = _curve(QEasingCurve.Type.OutQuint)  # §8.5 open spin: fastest at the first frame
 
 
 def _mix(a: QColor, b: QColor, f: float) -> QColor:
@@ -254,7 +257,7 @@ class WheelWindow(QWidget):
         self._place(at)
         self._glass = self._render_glass()
         stagger = PETAL_STAGGER_MS * max(0, self._n_main - 1)
-        self._opening.start(self._theme.ms(OPEN_MS + stagger))
+        self._opening.start(self._theme.ms(max(OPEN_MS + stagger, SPIN_MS)))
         self.show()
 
     def swap(self, kind: Wheel) -> None:
@@ -583,6 +586,14 @@ class WheelWindow(QWidget):
             opacity *= 1 - _IN_CUBIC.valueForProgress(self._closing.progress)
         return opacity, scale
 
+    def spin(self) -> float:
+        """The petals' rotation in degrees while the wheel opens (§8.5): they show up already
+        turning and only slow down, so there is no wind-up. 0 once settled."""
+        if not self._opening.running:
+            return 0.0
+        t = min(1.0, self._opening.elapsed_ms / SPIN_MS)
+        return -SPIN_DEG * (1 - _OUT_QUINT.valueForProgress(t))
+
     def _petal_alpha(self, i: int) -> float:
         """Petals fade in one after another, PETAL_STAGGER_MS apart (§8.5)."""
         if not self._opening.running:
@@ -650,9 +661,12 @@ class WheelWindow(QWidget):
         """Petals, the open ring's petals and the hub, around the painter origin."""
         base = p.opacity()
         p.setFont(self._font)
+        p.save()
+        p.rotate(self.spin())  # the petals turn as one body; the glass and the hub stay still
         for i, shape in enumerate(self._shapes[: self._n_main]):
             p.setOpacity(base * self._petal_alpha(i))
             self._paint_petal(p, shape, self._levels.get(i, 0.0))
+        p.restore()
         p.setOpacity(base)
         if self.ring_open:
             p.save()

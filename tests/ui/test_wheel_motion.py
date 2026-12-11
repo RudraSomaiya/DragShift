@@ -13,6 +13,7 @@ from test_wheel_window import AT, PNG, mime_of, petal_pos, recorder, send
 from dragshift.config import Appearance
 from dragshift.platform import screen
 from dragshift.ui import glass
+from dragshift.ui.theme import SPIN_DEG
 from dragshift.ui.wheel import WheelWindow
 
 MOVING = Appearance(theme="dark", accent="#4C8DFF", reduced_motion="off")
@@ -107,6 +108,23 @@ def test_open_animates_then_settles(moving: WheelWindow, qtbot: QtBot) -> None:
     assert moving.animating
     assert not moving.grab().isNull()  # a mid-animation frame paints
     settle(moving, qtbot)
+
+
+def test_petals_arrive_spinning_and_slow_to_a_stop(moving: WheelWindow, qtbot: QtBot) -> None:
+    moving.open("convert", AT, [PNG])
+    first = moving.spin()
+    assert -SPIN_DEG <= first < -SPIN_DEG * 0.8  # already turning on the first frame
+    qtbot.wait(60)
+    later = moving.spin()
+    assert first < later < 0
+    settle(moving, qtbot)
+    assert moving.spin() == 0
+
+
+def test_reduced_motion_does_not_spin(wheel: WheelWindow, serve_ops: Callable[[Any], None]) -> None:
+    serve_ops(4)
+    wheel.open("convert", AT, [PNG])
+    assert wheel.spin() == 0
 
 
 def test_hover_transitions_in_and_settles(moving: WheelWindow, qtbot: QtBot) -> None:
