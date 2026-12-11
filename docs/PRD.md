@@ -196,7 +196,7 @@ Engines run **only in worker processes** (§9.2). The **Engine** column is the i
 |---|---|---|
 | **Image**: jpg jpeg png webp heic heif avif tiff tif bmp gif ico, **svg (input only)** | JPG PNG WEBP HEIC AVIF PDF TIFF BMP ICO | Pillow + pillow-heif. AVIF: Pillow if it supports AVIF, else ffmpeg. SVG: rasterise with QtSvg at 2× in the worker. ICO: sizes 16–256. JPG output flattens alpha on white. |
 | **PDF** | DOCX PNG JPG TXT MD PPTX | PyMuPDF (render at the config DPI, default 300), pdf2docx, pymupdf4llm (MD), python-pptx (one page image per slide) |
-| **Document**: docx md txt html htm rtf odt epub | DOCX PDF* MD TXT HTML EPUB ODT RTF | pandoc via `pypandoc-binary`. *PDF only via Office/LibreOffice (stretch DS-33). |
+| **Document**: docx md txt html htm rtf odt epub | DOCX PDF* MD TXT HTML EPUB ODT RTF | pandoc via `pypandoc-binary`. *PDF from docx odt rtf: Word COM (`DispatchEx`, hidden, macros off), else LibreOffice `soffice --headless` with a per-job profile (`converters/office.py`, v1.1). Hidden without either (FR-2.4). |
 | **Slides**: ppt pptx odp | PDF* PNG* JPG* | *Stretch DS-33: Office COM or LibreOffice → PDF → PyMuPDF raster |
 | **Spreadsheet**: xlsx xls ods csv tsv | XLSX CSV TSV ODS PDF* | pandas + openpyxl + odfpy + xlrd (one CSV per sheet when there are several sheets). *PDF stretch DS-33. |
 | **Audio**: mp3 m4a wav flac ogg opus aiff aif wma aac | MP3 M4A WAV FLAC OGG OPUS AIFF | ffmpeg (`imageio-ffmpeg` binary; ffmpeg on PATH is preferred if present) |

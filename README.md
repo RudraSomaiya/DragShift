@@ -52,7 +52,7 @@ These are the petals each wheel offers. A target in the same format as the file 
 | **Image**: jpg png webp heic avif tiff bmp gif ico, svg (input only) | JPG PNG WEBP HEIC AVIF PDF TIFF BMP ICO |
 | **Several images** | Merge to PDF |
 | **PDF** | DOCX PNG JPG TXT MD PPTX (one image per page, in a folder) |
-| **Document**: docx md txt html epub odt rtf | DOCX MD TXT HTML EPUB ODT RTF |
+| **Document**: docx md txt html epub odt rtf | DOCX PDF MD TXT HTML EPUB ODT RTF (PDF from DOCX, ODT and RTF needs Microsoft Word or LibreOffice) |
 | **Spreadsheet**: xlsx xls ods csv tsv | XLSX CSV TSV ODS |
 | **Audio**: mp3 m4a wav flac ogg opus aiff wma aac | MP3 M4A WAV FLAC OGG OPUS AIFF |
 | **Video**: mp4 mov mkv webm avi wmv m4v | MP4 MOV MKV WEBM AVI GIF MP3 |
@@ -245,7 +245,7 @@ CI runs ruff and pytest on `windows-latest` for every pull request. A test start
 - There is no `.exe` installer. You install it with `uv`.
 - Only real files and folders work. Text, images dragged from a browser, and Outlook attachments without a path show "Unsupported".
 - If the window you drag from runs as administrator, Windows blocks the drop into a normal app (this is called UIPI). DragShift does not try to get around it.
-- Office files (Word, Excel, PowerPoint) can't be turned into PDF yet. That needs Microsoft Office or LibreOffice and is planned for a later version.
+- Word documents (DOCX, ODT, RTF) turn into PDF through Microsoft Word, or LibreOffice if Word isn't installed. With neither, the PDF petal doesn't show. Excel and PowerPoint files can't be turned into PDF yet.
 
 ## Credits
 

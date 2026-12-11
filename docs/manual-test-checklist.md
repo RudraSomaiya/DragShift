@@ -15,3 +15,4 @@ Source: PRD §11.2. In every PR, tick the items your change affects and paste th
 - [ ] 11. Undo works from the toast and from tray → History.
 - [ ] 12. Turn autostart on and reboot: DragShift is running. `--background` leaves no console window.
 - [ ] 13. Leave it idle for 2 min. Private bytes are ≤ 60 MB (`Get-Process pythonw | Select-Object Id,PM,WS`), and no worker processes are running.
+- [ ] 14. Drag a DOCX, press **Shift**, drop on **PDF**. The PDF looks like the document does in Word, the DOCX is still in place, and Task Manager shows no `WINWORD.EXE` left behind. Cancel a long one from its toast: no PDF and no Word left running.

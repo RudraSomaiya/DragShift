@@ -1,7 +1,8 @@
 """Document converters through pandoc (PRD §6.1 document row).
 
 Inputs: docx md txt html htm rtf odt epub. Targets in default petal order: DOCX MD TXT HTML EPUB
-ODT RTF, minus the source's own format. PDF output needs Office or LibreOffice (stretch DS-33).
+ODT RTF, minus the source's own format. DOCX, ODT and RTF also convert to PDF, through Word or
+LibreOffice (``office.py``); without either that petal is not shown.
 
 - pandoc is the binary bundled with ``pypandoc-binary``, so every machine converts alike; one on
   PATH is used only if the bundled one is missing. It runs as a subprocess that a cancel kills.
@@ -27,6 +28,7 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from dragshift.engine.converters import office
 from dragshift.engine.kinds import Kind, normalize_ext
 from dragshift.engine.registry import op
 from dragshift.engine.worker import new_folder
@@ -53,6 +55,7 @@ _WRITERS = {
     "rtf": ["-t", "rtf", "--standalone"],  # without it pandoc writes an RTF fragment
 }
 _CONTAINERS = {"docx", "odt", "epub", "rtf"}  # sources that carry their images inside
+OFFICE_PDF = frozenset({"docx", "odt", "rtf"})  # sources Word and LibreOffice print to PDF
 # pandoc's HTTP client honours these. A connect to 0.0.0.0 fails at once on Windows
 # (WSAEADDRNOTAVAIL), where a closed loopback port takes about 2 s per image to be refused.
 _NO_NETWORK = "http://0.0.0.0:9"
@@ -218,11 +221,27 @@ def _convert(paths: list[Path], ctx: "JobContext", ext: str) -> list[Path]:
     return outputs
 
 
-# --- Ops, in default petal order (§6.1; PDF is DS-33) ----------------------------------------
+def _office_pdf(paths: list[Path], ctx: "JobContext") -> list[Path]:
+    outputs = []
+    for src in paths:
+        dst = ctx.output_path(src, ext="pdf")
+        if not office.to_pdf(src, dst, ctx):
+            return []  # cancelled: run_job deletes the .part
+        outputs.append(dst)
+    return outputs
+
+
+# --- Ops, in default petal order (§6.1) ------------------------------------------------------
 @op(id="convert.document.docx", wheel="convert", label="DOCX", kinds=DOCUMENT,
     hide_if_same_ext="docx")  # fmt: skip
 def to_docx(paths: list[Path], params: dict, ctx: "JobContext") -> list[Path]:
     return _convert(paths, ctx, "docx")
+
+
+@op(id="convert.document.pdf", wheel="convert", label="PDF", kinds=DOCUMENT,
+    only_exts=OFFICE_PDF, available=office.available)  # fmt: skip
+def to_pdf(paths: list[Path], params: dict, ctx: "JobContext") -> list[Path]:
+    return _office_pdf(paths, ctx)
 
 
 @op(id="convert.document.md", wheel="convert", label="MD", kinds=DOCUMENT, hide_if_same_ext="md")
