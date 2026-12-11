@@ -66,6 +66,8 @@ from dragshift.ui.theme import (
     SPIN_DEG,
     SPIN_MS,
     SWAP_MS,
+    SWAP_OUT_DEG,
+    SWAP_SPIN_DEG,
     Theme,
     label_font,
     resolve,
@@ -94,6 +96,8 @@ _OUT_BACK = _curve(QEasingCurve.Type.OutBack, OPEN_OVERSHOOT)  # §8.5 open
 _IN_CUBIC = _curve(QEasingCurve.Type.InCubic)  # §8.5 close
 _OUT_CUBIC = _curve(QEasingCurve.Type.OutCubic)  # §8.5 outer ring fade-in
 _RING_BACK = _curve(QEasingCurve.Type.OutBack, RING_OVERSHOOT)  # §8.5 outer ring growth
+_SWAP_OUT = 0.45  # share of a swap in which the old petals fade out
+_SWAP_IN = 0.6  # ... and the new ones fade in
 _OUT_QUINT = _curve(QEasingCurve.Type.OutQuint)  # §8.5 open spin: fastest at the first frame
 
 
@@ -265,7 +269,7 @@ class WheelWindow(QWidget):
         self._swapping = _Tween(self)
         self._ringing = _Tween(self)
         self._ring_closing = _Tween(self, done=self._drop_ring)
-        self._swap_from = QPixmap()  # the previous wheel, cross-faded out on a swap
+        self._swap_from = QPixmap()  # the previous wheel's petals, spun out on a swap
         self._close_now = False
         self._warm_up()
 
@@ -288,7 +292,7 @@ class WheelWindow(QWidget):
     def swap(self, kind: Wheel) -> None:
         """Show another wheel for the same files, in the same place (FR-1.6)."""
         animate = self.isVisible() and self._theme.ms(SWAP_MS) > 0
-        old = self._render_content() if animate else QPixmap()
+        old = self._render_content(hub=False) if animate else QPixmap()
         self._wheel = kind
         self._relayout()
         self._swap_from = old
@@ -678,8 +682,10 @@ class WheelWindow(QWidget):
         return opacity, scale
 
     def spin(self) -> float:
-        """The petals' rotation in degrees while the wheel opens (§8.5): they show up already
-        turning and only slow down, so there is no wind-up. 0 once settled."""
+        """The petals' rotation in degrees while the wheel opens or swaps (§8.5): they show up
+        already turning and only slow down, so there is no wind-up. 0 once settled."""
+        if self._swapping.running:  # a swap takes over from an open still in progress
+            return -SWAP_SPIN_DEG * (1 - _OUT_QUINT.valueForProgress(self._swapping.progress))
         if not self._opening.running:
             return 0.0
         t = min(1.0, self._opening.elapsed_ms / SPIN_MS)
@@ -687,6 +693,8 @@ class WheelWindow(QWidget):
 
     def _petal_alpha(self, i: int) -> float:
         """Petals fade in one after another, PETAL_STAGGER_MS apart (§8.5)."""
+        if self._swapping.running:  # all together, in the first part of the swap
+            return _OUT_CUBIC.valueForProgress(min(1.0, self._swapping.progress / _SWAP_IN))
         if not self._opening.running:
             return 1.0
         return max(0.0, min(1.0, (self._opening.elapsed_ms - PETAL_STAGGER_MS * i) / OPEN_MS))
@@ -733,17 +741,20 @@ class WheelWindow(QWidget):
             if self.ring_open:
                 self._paint_ring_glass(p, self._glass.ring)
         if self._swapping.running and not self._swap_from.isNull():
-            v = self._swapping.progress  # §8.5 swap: cross-fade
-            p.setOpacity(opacity * (1 - v))
+            # §8.5 swap: the old petals keep turning the same way while they fade out.
+            out = _OUT_CUBIC.valueForProgress(min(1.0, self._swapping.progress / _SWAP_OUT))
+            p.save()
+            p.setOpacity(opacity * (1 - out))
+            p.rotate(SWAP_OUT_DEG * out)
             self._draw_layer(p, self._swap_from)
-            p.setOpacity(opacity * v)
+            p.restore()
         self._paint_content(p)
         p.end()
         if self._thumb_path is not None:
             QTimer.singleShot(0, self._load_thumb)
 
-    def _render_content(self) -> QPixmap:
-        """Petals and hub as they are now, as a glass.SIZE layer (for the swap cross-fade)."""
+    def _render_content(self, hub: bool = True) -> QPixmap:
+        """Petals (and the hub) as they are now, as a glass.SIZE layer (for the swap)."""
         dpr = self.devicePixelRatioF()
         pm = QPixmap(round(glass.SIZE * dpr), round(glass.SIZE * dpr))
         pm.setDevicePixelRatio(dpr)
@@ -751,11 +762,11 @@ class WheelWindow(QWidget):
         p = QPainter(pm)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
         p.translate(glass.SIZE / 2, glass.SIZE / 2)
-        self._paint_content(p)
+        self._paint_content(p, hub=hub)
         p.end()
         return pm
 
-    def _paint_content(self, p: QPainter) -> None:
+    def _paint_content(self, p: QPainter, hub: bool = True) -> None:
         """Petals, the open ring's petals and the hub, around the painter origin."""
         base = p.opacity()
         p.setFont(self._font)
@@ -775,7 +786,8 @@ class WheelWindow(QWidget):
             p.scale(s, s)  # about the wheel centre: the petal slides out from the main ring
             self._paint_petal(p, self._shapes[i], self._levels.get(i, 0.0))
             p.restore()
-        self._paint_hub(p)
+        if hub:
+            self._paint_hub(p)
 
     def _paint_petal(self, p: QPainter, shape: _Shape, level: float) -> None:
         """One petal; ``level`` is its hover transition, 0 (rest) to 1 (hovered) (§8.3)."""

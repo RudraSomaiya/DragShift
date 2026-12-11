@@ -13,7 +13,7 @@ from test_wheel_window import AT, PNG, mime_of, petal_pos, recorder, ring_pos, s
 from dragshift.config import Appearance
 from dragshift.platform import screen
 from dragshift.ui import glass
-from dragshift.ui.theme import SPIN_DEG
+from dragshift.ui.theme import SPIN_DEG, SWAP_SPIN_DEG
 from dragshift.ui.wheel import WheelWindow
 
 MOVING = Appearance(theme="dark", accent="#4C8DFF", reduced_motion="off")
@@ -176,13 +176,25 @@ def test_reopening_while_fading_cancels_the_close(moving: WheelWindow, qtbot: Qt
     assert closed == []
 
 
-def test_swap_cross_fades(moving: WheelWindow, qtbot: QtBot) -> None:
+def test_swap_spins_the_new_petals_in(moving: WheelWindow, qtbot: QtBot) -> None:
     moving.open("convert", AT, [PNG])
     settle(moving, qtbot)
     moving.swap("tools")
     assert moving.animating
+    assert moving.spin() < -SWAP_SPIN_DEG * 0.8  # already turning
     assert not moving.grab().isNull()
     settle(moving, qtbot)
+    assert moving.spin() == 0
+
+
+def test_a_swap_while_opening_takes_over_the_spin(moving: WheelWindow, qtbot: QtBot) -> None:
+    moving.open("convert", AT, [PNG])
+    qtbot.wait(30)
+    moving.swap("tools")
+    assert -SWAP_SPIN_DEG <= moving.spin() < -SWAP_SPIN_DEG * 0.8
+    assert not moving.grab().isNull()
+    settle(moving, qtbot)
+    assert moving.spin() == 0
 
 
 def test_more_ring_expands(
