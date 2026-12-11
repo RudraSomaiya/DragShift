@@ -20,7 +20,7 @@ import pytest
 from PIL import Image
 
 from dragshift.engine import registry
-from dragshift.engine.converters import documents
+from dragshift.engine.converters import documents, office
 from dragshift.engine.converters.documents import pandoc_exe
 from dragshift.engine.jobs import JobManager
 from dragshift.engine.worker import JobContext, final_path, run_job
@@ -398,12 +398,16 @@ def test_new_media_folder_is_removed_when_the_job_fails(
     assert tree(tmp_path) == ["doc.docx"]
 
 
-# --- petals (§6.1 order, PDF is DS-33) -------------------------------------------------------
+# --- petals (§6.1 order; the PDF petal is in test_office.py) ----------------------------------
 def labels(*names: str) -> list[str]:
     return [o.label for o in registry.ops_for([Path(n) for n in names], "convert")]
 
 
-def test_petals_follow_the_prd_order_without_the_source_format() -> None:
+def test_petals_follow_the_prd_order_without_the_source_format(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(office, "word_installed", lambda: False)  # no Word or LibreOffice: no PDF
+    monkeypatch.setattr(office, "soffice_exe", lambda: None)
     assert labels("a.docx") == ["MD", "TXT", "HTML", "EPUB", "ODT", "RTF"]
     assert labels("a.txt") == ["DOCX", "MD", "HTML", "EPUB", "ODT", "RTF"]
     assert "HTML" not in labels("a.htm")
